@@ -1,0 +1,287 @@
+from abc import ABC, abstractmethod
+from typing import List, Dict, Any, Optional
+from sqlalchemy.orm import Session
+
+from app.models.supplier import Supplier
+from app.models.score import SupplierScore
+from app.models.document import Document, DocumentChunk
+from app.services.embedding import EmbeddingProvider
+from app.services.vector_search import search_similar_chunks
+from app.services.web_search import WebSearchProvider
+from app.core.config import get_settings
+
+
+class LLMProvider(ABC):
+    """Abstract base class for LLM providers."""
+
+    @abstractmethod
+    def generate_response(self, prompt: str) -> str:
+        """Generate a response from the LLM."""
+        pass
+
+
+class MockLLMProvider(LLMProvider):
+    """
+    Mock LLM provider for testing.
+    Returns structured responses based on input context.
+    """
+
+    def generate_response(self, prompt: str) -> str:
+        if "NO EXTERNAL INTELLIGENCE AVAILABLE" in prompt:
+            return (
+                "**Quantitative Score Summary:** Based on the provided metrics, "
+                "the supplier shows a competitive position in the market.\n\n"
+                "**Relevant External Intelligence:** "
+                "NO EXTERNAL INTELLIGENCE AVAILABLE\n\n"
+                "**Identified Risks:** "
+                "No external data available to assess risks.\n\n"
+                "**Potential Advantages:** "
+                "No external data available to identify advantages.\n\n"
+                "**Limitations:** "
+                "No documents available for analysis.\n\n"
+                "**Recommendation:** "
+                "Unable to provide a complete recommendation without external intelligence."
+            )
+
+        if "risks" in prompt.lower() or "risk" in prompt.lower():
+            return (
+                "**Quantitative Score Summary:** Based on the provided metrics, "
+                "the supplier shows a competitive position in the market.\n\n"
+                "**Relevant External Intelligence:** "
+                "The supplier has been mentioned in recent industry reports.\n\n"
+                "**Identified Risks:** "
+                "FACT: Lead time is above average. "
+                "INTERPRETATION: This may indicate supply chain vulnerabilities.\n\n"
+                "**Potential Advantages:** "
+                "FACT: High quality score. "
+                "INTERPRETATION: Strong quality control processes.\n\n"
+                "**Limitations:** "
+                "Limited historical data available for long-term analysis.\n\n"
+                "**Recommendation:** "
+                "Based on the combined quantitative and qualitative analysis, "
+                "this supplier presents a viable option with manageable risks."
+            )
+        return "Analysis completed based on provided data."
+
+
+class OpenAILLMProvider(LLMProvider):
+    """
+    Real LLM provider using OpenAI's GPT-4o-mini model.
+    Generates intelligent supplier intelligence reports.
+    """
+
+    def __init__(self):
+        settings = get_settings()
+        if not settings.OPENAI_API_KEY:
+            raise ValueError("OPENAI_API_KEY is required for OpenAI LLM")
+        import openai
+        self._client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
+        self._model = settings.OPENAI_MODEL
+
+    def generate_response(self, prompt: str) -> str:
+        response = self._client.chat.completions.create(
+            model=self._model,
+            messages=[
+                {"role": "system", "content": (
+                    "You are a supply chain intelligence analyst. "
+                    "Analyze supplier data and provide actionable insights. "
+                    "Always distinguish FACT (from data) from INTERPRETATION (your analysis). "
+                    "Be specific and cite sources when available."
+                )},
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.3,
+            max_tokens=1500,
+        )
+        return response.choices[0].message.content
+
+
+def get_llm_provider() -> LLMProvider:
+    """
+    Factory function: returns OpenAI provider if API key is set, else mock.
+    """
+    settings = get_settings()
+    if settings.OPENAI_API_KEY:
+        try:
+            return OpenAILLMProvider()
+        except Exception:
+            return MockLLMProvider()
+    return MockLLMProvider()
+
+
+def get_supplier_context(
+    db: Session,
+    supplier_id: int,
+) -> Dict[str, Any]:
+    """
+    Gather quantitative context about a supplier.
+    """
+    supplier = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+    if not supplier:
+        return {}
+
+    latest_score = (
+        db.query(SupplierScore)
+        .filter(SupplierScore.supplier_id == supplier_id)
+        .order_by(SupplierScore.calculated_at.desc())
+        .first()
+    )
+
+    doc_count = db.query(Document).filter(Document.supplier_id == supplier_id).count()
+
+    context = {
+        "supplier_id": supplier.id,
+        "supplier_name": supplier.supplier_name,
+        "location": supplier.location,
+        "website": supplier.website,
+        "document_count": doc_count,
+    }
+
+    if latest_score:
+        context["final_score"] = latest_score.final_score
+        context["normalized_scores"] = latest_score.normalized_scores
+
+    return context
+
+
+def build_rag_prompt(
+    query: str,
+    supplier_context: Dict[str, Any],
+    retrieved_chunks: List[Dict[str, Any]],
+    web_results: Optional[List[Dict[str, Any]]] = None,
+) -> str:
+    """
+    Build a structured prompt for the LLM combining all context.
+    """
+    prompt_parts = []
+
+    # Add supplier quantitative data
+    prompt_parts.append("=== SUPPLIER QUANTITATIVE DATA ===")
+    prompt_parts.append(f"Supplier: {supplier_context.get('supplier_name', 'Unknown')}")
+    prompt_parts.append(f"Location: {supplier_context.get('location', 'Unknown')}")
+    prompt_parts.append(f"Website: {supplier_context.get('website', 'Unknown')}")
+
+    if "final_score" in supplier_context:
+        prompt_parts.append(f"Final Score: {supplier_context['final_score']:.2f}/100")
+        normalized = supplier_context.get("normalized_scores", {})
+        if normalized:
+            prompt_parts.append("Normalized Scores:")
+            for metric, score in normalized.items():
+                prompt_parts.append(f"  - {metric}: {score:.2f}")
+
+    # Add retrieved local document chunks
+    if retrieved_chunks:
+        prompt_parts.append("\n=== RELEVANT INTERNAL DOCUMENTS ===")
+        for i, chunk in enumerate(retrieved_chunks[:3], 1):
+            prompt_parts.append(f"\n[Source {i}: {chunk.get('document_title', 'Unknown')} "
+                              f"(Type: {chunk.get('source_type', 'unknown')})]")
+            prompt_parts.append(chunk.get("content", ""))
+
+    # Add web search results
+    if web_results:
+        prompt_parts.append("\n=== LIVE WEB INTELLIGENCE ===")
+        for i, result in enumerate(web_results[:5], 1):
+            prompt_parts.append(f"\n[Web Source {i}: {result.get('title', 'Unknown')}]")
+            prompt_parts.append(f"URL: {result.get('url', 'N/A')}")
+            prompt_parts.append(result.get("content", ""))
+
+    if not retrieved_chunks and not web_results:
+        prompt_parts.append("\n=== NO EXTERNAL INTELLIGENCE AVAILABLE ===")
+        prompt_parts.append("No relevant documents or web results found for this query.")
+
+    # Add user query
+    prompt_parts.append(f"\n=== USER QUERY ===\n{query}")
+
+    # Add output instructions
+    prompt_parts.append("\n=== OUTPUT INSTRUCTIONS ===")
+    prompt_parts.append("Generate a supplier intelligence report with these sections:")
+    prompt_parts.append("1. Quantitative Score Summary")
+    prompt_parts.append("2. Relevant External Intelligence (combine internal docs and web results)")
+    prompt_parts.append("3. Identified Risks")
+    prompt_parts.append("4. Potential Advantages")
+    prompt_parts.append("5. Limitations")
+    prompt_parts.append("6. Recommendation")
+    prompt_parts.append("\nClearly distinguish FACT (from data) from INTERPRETATION (model analysis).")
+    prompt_parts.append("When citing web sources, include the source URL.")
+
+    return "\n".join(prompt_parts)
+
+
+def generate_supplier_intelligence(
+    db: Session,
+    supplier_id: int,
+    query: str,
+    embedding_provider: EmbeddingProvider,
+    llm_provider: LLMProvider,
+    web_search_provider: Optional[WebSearchProvider] = None,
+    top_k: int = 5,
+) -> Dict[str, Any]:
+    """
+    Generate a supplier intelligence report combining RAG, quantitative data, and web search.
+    """
+    # Get supplier context
+    supplier_context = get_supplier_context(db, supplier_id)
+    if not supplier_context:
+        raise ValueError(f"Supplier {supplier_id} not found.")
+
+    # Retrieve relevant local documents
+    retrieved_chunks = search_similar_chunks(
+        db=db,
+        query=query,
+        embedding_provider=embedding_provider,
+        supplier_id=supplier_id,
+        top_k=top_k,
+    )
+
+    # Perform web search if provider is available
+    web_results = []
+    web_sources = []
+    if web_search_provider:
+        supplier_name = supplier_context.get("supplier_name", "")
+        search_query = f"{supplier_name} {query}"
+        web_results = web_search_provider.search(search_query, max_results=5)
+        for r in web_results:
+            web_sources.append({
+                "url": r.get("url", ""),
+                "title": r.get("title", ""),
+                "snippet": r.get("content", "")[:200],
+            })
+
+    # Build prompt with all context
+    prompt = build_rag_prompt(query, supplier_context, retrieved_chunks, web_results)
+
+    # Generate response
+    response = llm_provider.generate_response(prompt)
+
+    # Build sources list from local docs
+    sources = []
+    seen_docs = set()
+    for chunk in retrieved_chunks:
+        doc_id = chunk.get("document_id")
+        if doc_id and doc_id not in seen_docs:
+            sources.append({
+                "document_id": doc_id,
+                "title": chunk.get("document_title"),
+                "source_type": chunk.get("source_type"),
+            })
+            seen_docs.add(doc_id)
+
+    # Add web sources
+    for ws in web_sources:
+        sources.append({
+            "document_id": None,
+            "title": ws["title"],
+            "source_type": "web_search",
+            "url": ws["url"],
+        })
+
+    return {
+        "supplier_id": supplier_id,
+        "supplier_name": supplier_context.get("supplier_name"),
+        "final_score": supplier_context.get("final_score"),
+        "normalized_scores": supplier_context.get("normalized_scores"),
+        "retrieved_chunks_count": len(retrieved_chunks),
+        "report": response,
+        "sources": sources,
+        "web_sources": web_sources,
+    }

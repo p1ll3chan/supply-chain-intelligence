@@ -1,0 +1,88 @@
+"""
+pytest configuration and shared fixtures for the test suite.
+"""
+import pytest
+from fastapi.testclient import TestClient
+from unittest.mock import MagicMock
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import os
+os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["ENVIRONMENT"] = "testing"
+
+# Ensure new models are registered with Base.metadata for table creation
+import app.models.supply_chain_event  # noqa: F401
+import app.models.inventory  # noqa: F401
+
+from app.main import app
+from app.database.session import get_db, Base
+
+
+# --- In-memory SQLite engine for unit tests ---
+SQLITE_TEST_URL = "sqlite://"
+
+test_engine = create_engine(
+    SQLITE_TEST_URL,
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+
+TestingSessionLocal = sessionmaker(
+    autocommit=False,
+    autoflush=False,
+    bind=test_engine,
+)
+
+
+def override_get_db():
+    """Override the DB dependency to use the in-memory test database."""
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def setup_test_database():
+    """Create all tables once per test session, then drop them."""
+    Base.metadata.create_all(bind=test_engine)
+    yield
+    Base.metadata.drop_all(bind=test_engine)
+
+
+@pytest.fixture(autouse=True)
+def _clean_db():
+    """Clear all data before each test for isolation."""
+    with test_engine.connect() as conn:
+        for table in reversed(Base.metadata.sorted_tables):
+            conn.execute(table.delete())
+        conn.commit()
+    yield
+    with test_engine.connect() as conn:
+        for table in reversed(Base.metadata.sorted_tables):
+            conn.execute(table.delete())
+        conn.commit()
+
+
+@pytest.fixture()
+def client() -> TestClient:
+    """
+    Provides a FastAPI TestClient with the DB dependency overridden
+    to use the SQLite test database. No real PostgreSQL required.
+    """
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+@pytest.fixture()
+def db():
+    """Provides a database session for tests to inspect the database."""
+    session = TestingSessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()

@@ -4,31 +4,7 @@ A full-stack supply chain management platform with ML-powered arrival prediction
 
 ## System Architecture
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                      Frontend (React)                        │
-│  Vite + TypeScript + Vitest                                  │
-│  Tab-based dashboard: Components, Suppliers, POs,           │
-│  Arrival Prediction, Inventory Risk                          │
-│  Proxies /api → localhost:8000                               │
-└─────────────────────────┬───────────────────────────────────┘
-                          │ HTTP
-┌─────────────────────────▼───────────────────────────────────┐
-│                    Backend (FastAPI)                          │
-│  10 route modules · 30+ endpoints · SQLAlchemy ORM           │
-├──────────┬──────────┬──────────┬──────────┬─────────────────┤
-│ Components│ Suppliers│   RFQs   │   POs    │  Supply Chain   │
-│ Import    │ Discover │ Create   │ Create   │  Events         │
-│           │ Score    │ Send     │ Status   │  Predictions    │
-│           │ Rank     │ Quote    │          │  Inventory Risk │
-├──────────┴──────────┴──────────┴──────────┴─────────────────┤
-│  ML Engine (scikit-learn)  │  RAG Engine (vector search)    │
-│  Synthetic data training   │  Mock embeddings + LLM         │
-│  Regression + Classification│  Document chunking + retrieval │
-├────────────────────────────┴────────────────────────────────┤
-│              SQLite (tests) / PostgreSQL (production)         │
-└─────────────────────────────────────────────────────────────┘
-```
+![Framework](./asset/asset_1.png)
 
 ## Setup
 

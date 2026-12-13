@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Date, DateTime
+from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Text, JSON
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database.session import Base
@@ -12,6 +12,11 @@ class Component(Base):
     quantity_required = Column(Float, nullable=False)
     unit = Column(String, nullable=False)
     required_date = Column(Date, nullable=False)
+    # Industry-agnostic material attributes
+    industry = Column(String, index=True, nullable=True)       # e.g. Textiles, Automotive, FMCG, Construction
+    hsn_code = Column(String, index=True, nullable=True)       # Indian HSN classification (GST)
+    description = Column(Text, nullable=True)
+    specifications = Column(JSON, nullable=True)               # grade, dimensions, standards (BIS/ISO), etc.
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships

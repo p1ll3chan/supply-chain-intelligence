@@ -77,7 +77,7 @@
 ### Priority 1: API Keys (Blocking)
 The full RAG pipeline is wired up but needs working API keys:
 
-1. **Tavily API Key** — Current key `bb_live_8nKXFWL9VUpwHX2GMoq0x4nM00A` is invalid format. Tavily keys start with `tvly-`. Get one at https://tavily.com
+1. **Tavily API Key** — Current key `[REDACTED — revoke this key]` is invalid format. Tavily keys start with `tvly-`. Get one at https://tavily.com
 2. **OpenAI API Key** — Key authenticates but account has $0 balance. Need to add credits at https://platform.openai.com/settings/organization/billing/
 
 Once both are working, update `backend/.env`:

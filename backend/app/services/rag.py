@@ -96,12 +96,45 @@ class OpenAILLMProvider(LLMProvider):
         return response.choices[0].message.content
 
 
+class ClaudeLLMProvider(LLMProvider):
+    """Supplier intelligence reports from Claude. Credentials come from ANTHROPIC_API_KEY or `ant auth login`."""
+
+    SYSTEM = ("You are a supply chain intelligence analyst for Indian manufacturers. "
+              "Analyze supplier data and provide actionable insights. "
+              "Always distinguish FACT (from data) from INTERPRETATION (your analysis). "
+              "Be specific and cite sources when available.")
+
+    def __init__(self, client=None):
+        import anthropic
+        self._client = client or anthropic.Anthropic()
+        self._model = get_settings().ANTHROPIC_MODEL
+
+    def generate_response(self, prompt: str) -> str:
+        response = self._client.beta.messages.create(
+            model=self._model,
+            max_tokens=16000,
+            system=self.SYSTEM,
+            output_config={"effort": "medium"},
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",  # retry on a fallback model if a safety classifier declines
+            messages=[{"role": "user", "content": prompt}],
+        )
+        if response.stop_reason == "refusal":
+            return "The model declined to produce this report."
+        return "".join(b.text for b in response.content if b.type == "text")
+
+
 def get_llm_provider() -> LLMProvider:
     """
     Factory function: returns OpenAI provider if API key is set, else mock.
     """
     settings = get_settings()
-    if settings.OPENAI_API_KEY:
+    if settings.LLM_PROVIDER == "anthropic":
+        try:
+            return ClaudeLLMProvider()
+        except Exception:
+            return MockLLMProvider()
+    if settings.LLM_PROVIDER == "openai" and settings.OPENAI_API_KEY:
         try:
             return OpenAILLMProvider()
         except Exception:

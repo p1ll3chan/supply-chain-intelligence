@@ -11,6 +11,10 @@ from sqlalchemy.pool import StaticPool
 import os
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["ENVIRONMENT"] = "testing"
+# Tests must never reach paid/external services, even if backend/.env holds real keys.
+# Environment variables take precedence over the .env file in pydantic-settings.
+for _key in ("OPENAI_API_KEY", "TAVILY_API_KEY", "DATA_GOV_IN_API_KEY"):
+    os.environ[_key] = ""
 
 # Ensure new models are registered with Base.metadata for table creation
 import app.models.supply_chain_event  # noqa: F401

@@ -1,6 +1,11 @@
 # Supply Chain Intelligence System
 
-A full-stack supply chain management platform with ML-powered arrival prediction, RAG-based supplier intelligence, and real-time risk analysis.
+A procurement co-pilot for manufacturers in any industry: find and verify Indian suppliers
+(IndiaMART, TradeIndia, GeM, Udyam), rank them from the buyer's own perspective with RAG,
+let an AI agent draft RFQs, agreements and supplier messages, track deliveries live, and get
+ranked recovery options when a delivery is at risk.
+
+See **[docs/PLATFORM.md](docs/PLATFORM.md)** for the product, data sources, API and roadmap.
 
 ## System Architecture
 
@@ -161,10 +166,13 @@ All endpoints are prefixed with `/api/v1`. Interactive docs at `http://localhost
 | ML | 17 | All pass |
 | Supply Chain Events | 19 | All pass |
 | Inventory Risk | 14 | All pass |
-| E2E Workflow | 12 | All pass |
-| **Backend Total** | **144** | **All pass** |
+| E2E Workflow | 7 | All pass |
+| Health | 6 | All pass |
+| RAG Providers | 21 | All pass |
+| Platform (sourcing, ranking, agent, tracking, disruption) | 41 | All pass |
+| **Backend Total** | **206** | **All pass** |
 | Frontend (Vitest) | 14 | All pass |
-| **Grand Total** | **158** | **All pass** |
+| **Grand Total** | **220** | **All pass** |
 
 ### Running Tests
 
@@ -188,7 +196,8 @@ cd frontend && npx vitest run
 ## Known Limitations
 
 - ML models trained on synthetic data — not production-ready
-- Mock providers return deterministic responses — no real supplier data
+- Mock providers return deterministic responses unless API keys are configured
+- No database migrations yet: delete `backend/dev.db` after pulling schema changes
 - No authentication or authorization
 - No WebSocket real-time updates
 - Single-tenant design

@@ -27,8 +27,24 @@ class Settings(BaseSettings):
     OPENAI_MODEL: str = "gpt-4o-mini"
     OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
 
+    # LLM provider: "anthropic" (Claude), "openai", or "mock". Embeddings stay OpenAI/mock
+    # because Anthropic has no embeddings endpoint.
+    LLM_PROVIDER: str = "mock"
+    ANTHROPIC_MODEL: str = "claude-opus-5-5"
+
     # RAG: Feature toggles
     RAG_WEB_SEARCH_ENABLED: bool = True
+
+    # Sourcing: Open Government Data (data.gov.in) — Udyam / MSME datasets
+    DATA_GOV_IN_API_KEY: str = ""
+    DATA_GOV_IN_UDYAM_RESOURCE_ID: str = ""
+
+    # AI agent
+    AGENT_MAX_STEPS: int = 8
+
+    # Buyer company details printed on generated paperwork
+    BUYER_COMPANY_NAME: str = "Buyer Company Pvt. Ltd."
+    BUYER_JURISDICTION: str = "Bengaluru, Karnataka"
 
     class Config:
         env_file = ".env"

@@ -12,6 +12,9 @@ REQUIRED_COLUMNS = [
     "required_date"
 ]
 
+# Optional columns for industry-agnostic materials (any manufacturing sector)
+OPTIONAL_TEXT_COLUMNS = ["industry", "hsn_code", "description"]
+
 def parse_components_excel(file_content: bytes) -> Tuple[List[ComponentCreate], List[Dict[str, Any]]]:
     """
     Parses an Excel file containing component requirements.
@@ -44,7 +47,14 @@ def parse_components_excel(file_content: bytes) -> Tuple[List[ComponentCreate], 
                 # Handle dates carefully, pandas might read them as Timestamps or strings
                 "required_date": row["required_date"].date() if pd.notna(row["required_date"]) and hasattr(row["required_date"], 'date') else row["required_date"]
             }
-            
+            for col in OPTIONAL_TEXT_COLUMNS:
+                if col in df.columns and pd.notna(row[col]):
+                    value = row[col]
+                    # HSN codes are numeric-looking; keep them as clean strings ("7208", not "7208.0")
+                    if isinstance(value, float) and value.is_integer():
+                        value = int(value)
+                    data[col] = str(value).strip()
+
             # Pydantic validation
             component = ComponentCreate(**data)
             valid_components.append(component)

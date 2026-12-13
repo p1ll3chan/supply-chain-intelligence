@@ -127,4 +127,6 @@ export interface IntelligenceReport {
   retrieved_chunks_count: number
   report: string
   sources: Array<Record<string, unknown>>
+  /** Set when an outside AI or search service failed and the report was degraded */
+  notices?: string[]
 }

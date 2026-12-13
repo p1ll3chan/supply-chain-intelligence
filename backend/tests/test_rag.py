@@ -227,7 +227,9 @@ class TestMissingContext:
 
         data = response.json()
         assert data["retrieved_chunks_count"] == 0
-        assert "NO EXTERNAL INTELLIGENCE AVAILABLE" in data["report"]
+        # No AI model in tests, so the report is built from data we hold
+        assert "Relevant External Intelligence:**\nNone available." in data["report"]
+        assert "No score has been calculated" in data["report"]
 
     def test_query_nonexistent_supplier(self, client: TestClient, db: Session):
         """Test query for nonexistent supplier returns 404."""

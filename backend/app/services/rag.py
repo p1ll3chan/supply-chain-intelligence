@@ -1,3 +1,4 @@
+import logging
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
@@ -9,6 +10,8 @@ from app.services.embedding import EmbeddingProvider
 from app.services.vector_search import search_similar_chunks
 from app.services.web_search import WebSearchProvider
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class LLMProvider(ABC):
@@ -142,6 +145,95 @@ def get_llm_provider() -> LLMProvider:
     return MockLLMProvider()
 
 
+def _describe_failure(error: Exception) -> str:
+    """Short, user-safe reason for an outside-service failure (no raw API payloads)."""
+    status = getattr(error, "status_code", None)
+    detail = str(getattr(error, "body", "") or "").lower()
+    if status == 429 and ("quota" in detail or "credit" in detail):
+        return "provider account is out of credits"
+    if status == 429:
+        return "provider rate limit reached"
+    if status in (401, 403):
+        return "provider rejected the API key"
+    if status is not None and status >= 500:
+        return "provider is having an outage"
+    if isinstance(error, (TimeoutError, ConnectionError)) or "Connection" in type(error).__name__ or "Timeout" in type(error).__name__:
+        return "could not reach the provider"
+    return "provider error"
+
+
+def build_offline_report(
+    supplier_context: Dict[str, Any],
+    retrieved_chunks: List[Dict[str, Any]],
+    web_results: List[Dict[str, Any]],
+) -> str:
+    """Report built only from data we hold, used when no AI model is available.
+
+    Every FACT line comes from the supplier's own scores or source titles; the
+    only INTERPRETATION is the fixed score-band rule in the recommendation.
+    Unlike MockLLMProvider it never invents outside facts.
+    """
+    name = supplier_context.get("supplier_name", "This supplier")
+    final = supplier_context.get("final_score")
+    scores: Dict[str, float] = supplier_context.get("normalized_scores") or {}
+
+    def label(metric: str) -> str:
+        return metric.replace("_", " ")
+
+    lines = ["**Quantitative Score Summary:**"]
+    if final is None:
+        lines.append(f"FACT: No score has been calculated for {name} yet.")
+    else:
+        lines.append(f"FACT: {name} has a final score of {final:.2f}/100.")
+        for metric, value in sorted(scores.items(), key=lambda kv: -kv[1]):
+            lines.append(f"- {label(metric)}: {value:.2f}")
+
+    lines.append("\n**Relevant External Intelligence:**")
+    titles = [c.get("document_title") for c in retrieved_chunks] + [w.get("title") for w in web_results]
+    titles = [t for t in titles if t]
+    if titles:
+        lines.append("FACT: Related sources found, not analysed: " + "; ".join(titles))
+    else:
+        lines.append("None available.")
+
+    # Score-based strengths and weaknesses (scores are 0-100, higher is better)
+    strong = sorted((m for m in scores if scores[m] >= 90), key=lambda m: -scores[m])
+    weak = sorted((m for m in scores if scores[m] < 60), key=lambda m: scores[m])
+
+    lines.append("\n**Identified Risks:**")
+    if weak:
+        lines.append("FACT: Scored below 60: " + ", ".join(f"{label(m)} ({scores[m]:.2f})" for m in weak) + ".")
+    elif scores:
+        lowest = min(scores, key=scores.get)
+        lines.append(f"FACT: No metric below 60. Lowest is {label(lowest)} ({scores[lowest]:.2f}).")
+    else:
+        lines.append("No scores yet, so no score-based risks can be shown.")
+
+    lines.append("\n**Potential Advantages:**")
+    if strong:
+        lines.append("FACT: Scored 90 or above: " + ", ".join(f"{label(m)} ({scores[m]:.2f})" for m in strong) + ".")
+    elif scores:
+        highest = max(scores, key=scores.get)
+        lines.append(f"FACT: No metric at 90 or above. Highest is {label(highest)} ({scores[highest]:.2f}).")
+    else:
+        lines.append("No scores yet, so no score-based advantages can be shown.")
+
+    lines.append("\n**Limitations:**")
+    lines.append("No AI analysis was run, so this summary covers scores only "
+                 "and does not read documents or news.")
+
+    lines.append("\n**Recommendation:**")
+    if final is None:
+        lines.append("INTERPRETATION: Score this supplier before deciding.")
+    elif final >= 80:
+        lines.append("INTERPRETATION: Strong on the scored metrics; worth shortlisting.")
+    elif final >= 60:
+        lines.append("INTERPRETATION: Acceptable on the scored metrics; check the risks above first.")
+    else:
+        lines.append("INTERPRETATION: Weak on the scored metrics; compare alternatives before ordering.")
+    return "\n".join(lines)
+
+
 def get_supplier_context(
     db: Session,
     supplier_id: int,
@@ -257,14 +349,24 @@ def generate_supplier_intelligence(
     if not supplier_context:
         raise ValueError(f"Supplier {supplier_id} not found.")
 
+    # Each outside service (embeddings, web search, LLM) can fail on its own:
+    # no credits, rate limits, network. A failure degrades the report and adds
+    # a notice instead of failing the whole request.
+    notices: List[str] = []
+
     # Retrieve relevant local documents
-    retrieved_chunks = search_similar_chunks(
-        db=db,
-        query=query,
-        embedding_provider=embedding_provider,
-        supplier_id=supplier_id,
-        top_k=top_k,
-    )
+    try:
+        retrieved_chunks = search_similar_chunks(
+            db=db,
+            query=query,
+            embedding_provider=embedding_provider,
+            supplier_id=supplier_id,
+            top_k=top_k,
+        )
+    except Exception as e:
+        logger.warning("RAG document search failed: %r", e)
+        retrieved_chunks = []
+        notices.append(f"Document search unavailable ({_describe_failure(e)}).")
 
     # Perform web search if provider is available
     web_results = []
@@ -272,7 +374,12 @@ def generate_supplier_intelligence(
     if web_search_provider:
         supplier_name = supplier_context.get("supplier_name", "")
         search_query = f"{supplier_name} {query}"
-        web_results = web_search_provider.search(search_query, max_results=5)
+        try:
+            web_results = web_search_provider.search(search_query, max_results=5)
+        except Exception as e:
+            logger.warning("RAG web search failed: %r", e)
+            web_results = []
+            notices.append(f"Web search unavailable ({_describe_failure(e)}).")
         for r in web_results:
             web_sources.append({
                 "url": r.get("url", ""),
@@ -283,8 +390,25 @@ def generate_supplier_intelligence(
     # Build prompt with all context
     prompt = build_rag_prompt(query, supplier_context, retrieved_chunks, web_results)
 
-    # Generate response
-    response = llm_provider.generate_response(prompt)
+    # Generate response. MockLLMProvider means no AI model is configured (the
+    # same rule as ai_providers.llm_is_real); its canned text would read as real
+    # analysis, so build the report from the supplier's own scores instead.
+    if isinstance(llm_provider, MockLLMProvider):
+        notices.append(
+            "AI analysis is not configured. "
+            "Showing a summary built from the supplier's scores."
+        )
+        response = build_offline_report(supplier_context, retrieved_chunks, web_results)
+    else:
+        try:
+            response = llm_provider.generate_response(prompt)
+        except Exception as e:
+            logger.warning("RAG LLM call failed: %r", e)
+            notices.append(
+                f"AI analysis unavailable ({_describe_failure(e)}). "
+                "Showing an offline summary built from the supplier's scores."
+            )
+            response = build_offline_report(supplier_context, retrieved_chunks, web_results)
 
     # Build sources list from local docs
     sources = []
@@ -317,4 +441,5 @@ def generate_supplier_intelligence(
         "report": response,
         "sources": sources,
         "web_sources": web_sources,
+        "notices": notices,
     }

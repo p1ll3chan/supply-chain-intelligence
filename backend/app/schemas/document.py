@@ -41,3 +41,5 @@ class IntelligenceReport(BaseModel):
     report: str
     sources: List[Dict[str, Any]]
     web_sources: Optional[List[Dict[str, Any]]] = None
+    # Set when an outside service failed and the report was degraded
+    notices: List[str] = []

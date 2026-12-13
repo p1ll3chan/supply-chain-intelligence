@@ -168,6 +168,13 @@ export function SupplierIntelligence() {
             {report && (
               <div className="intelligence-report">
                 <h4>Report for {report.supplier_name}</h4>
+                {report.notices && report.notices.length > 0 && (
+                  <div className="report-notice" role="status">
+                    {report.notices.map((n) => (
+                      <div key={n}>{n}</div>
+                    ))}
+                  </div>
+                )}
                 <pre>{report.report}</pre>
                 {report.sources.length > 0 && (
                   <div>

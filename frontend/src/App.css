@@ -335,6 +335,15 @@ body {
   border-radius: 8px;
   padding: 1rem;
 }
+.report-notice {
+  background: #fff8e6;
+  border: 1px solid var(--warning);
+  color: #7a5200;
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.85rem;
+}
 .intelligence-report pre {
   white-space: pre-wrap;
   font-size: 0.9rem;

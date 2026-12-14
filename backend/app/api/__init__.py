@@ -19,6 +19,7 @@ from app.api.routes.buyers import router as buyers_router
 from app.api.routes.paperwork import router as paperwork_router
 from app.api.routes.agent import router as agent_router
 from app.api.routes.tracking import router as tracking_router
+from app.api.routes.fleetbase import router as fleetbase_router
 
 api_router = APIRouter()
 
@@ -58,3 +59,6 @@ api_router.include_router(buyers_router)
 api_router.include_router(paperwork_router)
 api_router.include_router(agent_router)
 api_router.include_router(tracking_router)
+
+# Integrations — Fleetbase delivery execution and tracking webhooks
+api_router.include_router(fleetbase_router)

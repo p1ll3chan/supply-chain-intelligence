@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     BUYER_COMPANY_NAME: str = "Buyer Company Pvt. Ltd."
     BUYER_JURISDICTION: str = "Bengaluru, Karnataka"
 
+    # Fleetbase (open-source logistics platform) integration. Empty URL or key = off.
+    FLEETBASE_API_URL: str = ""          # e.g. http://localhost:8100
+    FLEETBASE_API_KEY: str = ""          # flb_live_/flb_test_ key from Developers > API Keys
+    FLEETBASE_WEBHOOK_SECRET: str = ""   # signing secret of the Fleetbase webhook endpoint
+    FLEETBASE_TIMEOUT_SECONDS: float = 15.0
+
     class Config:
         env_file = ".env"
         case_sensitive = True

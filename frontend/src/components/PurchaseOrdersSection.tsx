@@ -1,20 +1,29 @@
 import { useState, useEffect } from 'react'
 import { api } from '../api/client'
-import type { PurchaseOrder } from '../api/types'
+import type { Component, POStatus, PurchaseOrder } from '../api/types'
 import { LoadingSpinner } from './LoadingSpinner'
 import { ErrorMessage } from './ErrorMessage'
+import { Badge, Card, EmptyState, PageHeader, Stat, formatDate, formatMoney, formatNumber, type Tone } from './ui'
 
-const STATUS_COLORS: Record<string, string> = {
-  DRAFT: '#6b7280',
-  APPROVED: '#3b82f6',
-  PLACED: '#8b5cf6',
-  IN_PROGRESS: '#f59e0b',
-  DELIVERED: '#10b981',
-  CANCELLED: '#ef4444',
+export const STATUS_TONES: Record<POStatus, Tone> = {
+  DRAFT: 'neutral',
+  APPROVED: 'info',
+  PLACED: 'accent',
+  IN_PROGRESS: 'warning',
+  DELIVERED: 'success',
+  CANCELLED: 'danger',
 }
+
+export function statusLabel(status: string): string {
+  const s = status.replace(/_/g, ' ').toLowerCase()
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
+const OPEN: POStatus[] = ['DRAFT', 'APPROVED', 'PLACED', 'IN_PROGRESS']
 
 export function PurchaseOrdersSection() {
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
+  const [componentNames, setComponentNames] = useState<Record<number, string>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
@@ -29,7 +38,15 @@ export function PurchaseOrdersSection() {
       .finally(() => setLoading(false))
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load()
+    // Names are a nicety; the table still works with ids if this fails
+    api.getComponents()
+      .then((list: Component[]) =>
+        setComponentNames(Object.fromEntries(list.map((c) => [c.id, c.component_name]))),
+      )
+      .catch(() => {})
+  }, [])
 
   const handleDelete = async (poId: number) => {
     setDeletingId(poId)
@@ -44,87 +61,111 @@ export function PurchaseOrdersSection() {
     }
   }
 
-  if (loading) return <LoadingSpinner />
-  if (error) return <ErrorMessage message={error} onRetry={load} />
+  const header = (
+    <PageHeader
+      title="Purchase Orders"
+      description="Every order placed with a supplier and where it stands."
+    />
+  )
+
+  if (loading) return <section data-testid="purchase-orders-section">{header}<LoadingSpinner /></section>
+  if (error) return <section data-testid="purchase-orders-section">{header}<ErrorMessage message={error} onRetry={load} /></section>
+
+  const open = orders.filter((o) => OPEN.includes(o.status))
+  const committed = orders
+    .filter((o) => o.status !== 'CANCELLED')
+    .reduce((sum, o) => sum + o.total_value, 0)
+  const delivered = orders.filter((o) => o.status === 'DELIVERED').length
 
   return (
     <section data-testid="purchase-orders-section">
-      <h2>Purchase Orders</h2>
+      {header}
+
       {orders.length === 0 ? (
-        <p className="empty-state">No purchase orders yet.</p>
+        <Card>
+          <EmptyState
+            title="No purchase orders yet"
+            description="Pick a supplier on the Supplier Intelligence page and place an order to see it here."
+          />
+        </Card>
       ) : (
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>PO Number</th>
-              <th>Component ID</th>
-              <th>Supplier ID</th>
-              <th>Quantity</th>
-              <th>Total Value</th>
-              <th>Status</th>
-              <th>Promised Date</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {orders.map((po) => (
-              <tr key={po.id}>
-                <td>{po.po_number}</td>
-                <td>{po.component_id}</td>
-                <td>{po.supplier_id}</td>
-                <td>{po.quantity}</td>
-                <td>${po.total_value.toLocaleString()}</td>
-                <td>
-                  <span
-                    className="status-badge"
-                    style={{ backgroundColor: STATUS_COLORS[po.status] || '#6b7280' }}
-                  >
-                    {po.status}
-                  </span>
-                </td>
-                <td>
-                  {po.promised_delivery_date
-                    ? new Date(po.promised_delivery_date).toLocaleDateString()
-                    : '—'}
-                </td>
-                <td>
-                  {confirmId === po.id ? (
-                    <div className="delete-confirm">
-                      <span>Delete?</span>
-                      <button
-                        className="btn btn-danger btn-sm"
-                        onClick={() => handleDelete(po.id)}
-                        disabled={deletingId === po.id}
-                      >
-                        {deletingId === po.id ? '...' : 'Yes'}
-                      </button>
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => setConfirmId(null)}
-                        disabled={deletingId === po.id}
-                      >
-                        No
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      className="btn btn-danger btn-sm"
-                      onClick={() => setConfirmId(po.id)}
-                      disabled={po.status !== 'DRAFT' && po.status !== 'CANCELLED'}
-                      title={
-                        po.status !== 'DRAFT' && po.status !== 'CANCELLED'
-                          ? 'Only DRAFT or CANCELLED orders can be deleted'
-                          : 'Delete this order'
-                      }
-                    >
-                      Delete
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          <div className="stat-grid">
+            <Stat label="Total orders" value={orders.length} />
+            <Stat label="Open" value={open.length} hint="Draft, approved, placed or in progress" />
+            <Stat label="Delivered" value={delivered} tone={delivered > 0 ? 'success' : undefined} />
+            <Stat label="Committed value" value={formatMoney(committed)} hint="Excludes cancelled orders" />
+          </div>
+
+          <Card title="All orders" flush>
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>PO number</th>
+                    <th>Component</th>
+                    <th>Supplier</th>
+                    <th className="num">Quantity</th>
+                    <th className="num">Value</th>
+                    <th>Status</th>
+                    <th>Promised</th>
+                    <th><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {orders.map((po) => {
+                    const deletable = po.status === 'DRAFT' || po.status === 'CANCELLED'
+                    return (
+                      <tr key={po.id}>
+                        <td className="cell-mono">{po.po_number}</td>
+                        <td className="cell-strong">
+                          {componentNames[po.component_id] ?? `Component #${po.component_id}`}
+                        </td>
+                        <td className="cell-muted">Supplier #{po.supplier_id}</td>
+                        <td className="num">{formatNumber(po.quantity)}</td>
+                        <td className="num">{formatMoney(po.total_value)}</td>
+                        <td>
+                          <Badge tone={STATUS_TONES[po.status] ?? 'neutral'}>{statusLabel(po.status)}</Badge>
+                        </td>
+                        <td>{formatDate(po.promised_delivery_date)}</td>
+                        <td className="cell-actions">
+                          {confirmId === po.id ? (
+                            <span className="inline-confirm">
+                              <span>Delete?</span>
+                              <button
+                                className="btn btn-danger btn-sm"
+                                onClick={() => handleDelete(po.id)}
+                                disabled={deletingId === po.id}
+                              >
+                                {deletingId === po.id ? 'Deleting...' : 'Delete'}
+                              </button>
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => setConfirmId(null)}
+                                disabled={deletingId === po.id}
+                              >
+                                Keep
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => setConfirmId(po.id)}
+                              disabled={!deletable}
+                              title={deletable ? 'Delete this order' : 'Only draft or cancelled orders can be deleted'}
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </>
       )}
     </section>
   )

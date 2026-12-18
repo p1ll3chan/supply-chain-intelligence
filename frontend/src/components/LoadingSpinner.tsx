@@ -1,8 +1,8 @@
-export function LoadingSpinner() {
+export function LoadingSpinner({ label = 'Loading...' }: { label?: string }) {
   return (
     <div className="loading-spinner" role="status" aria-label="Loading">
       <div className="spinner" />
-      <span>Loading...</span>
+      <span>{label}</span>
     </div>
   )
 }

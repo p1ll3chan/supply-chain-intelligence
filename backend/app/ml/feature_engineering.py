@@ -31,7 +31,7 @@ STATUS_ENCODING = {
 
 def encode_component_category(category: str) -> int:
     """Encode component category as integer."""
-    return CATEGORY_ENCODING.get(category, len(COMPONENT_ENCODING))
+    return CATEGORY_ENCODING.get(category, len(CATEGORY_ENCODING))
 
 
 def prepare_training_data(df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.Series, pd.Series]:

@@ -52,6 +52,8 @@ export interface PurchaseOrder {
   status: POStatus
   created_at: string
   updated_at: string | null
+  /** Currency of the supplier's quotation */
+  currency?: string
 }
 
 export interface PredictionResponse {
@@ -127,4 +129,164 @@ export interface IntelligenceReport {
   retrieved_chunks_count: number
   report: string
   sources: Array<Record<string, unknown>>
+  /** Set when an outside AI or search service failed and the report was degraded */
+  notices?: string[]
+}
+
+// ---- Deliveries / Fleetbase -------------------------------------------------
+export interface GeoPoint {
+  latitude: number
+  longitude: number
+}
+
+export interface TrackingSummary {
+  shipment_id: number
+  purchase_order_id: number
+  status: 'PENDING' | 'IN_TRANSIT' | 'STALLED' | 'ARRIVED'
+  mode: string
+  carrier: string | null
+  vehicle_number: string | null
+  origin: GeoPoint & { name: string | null }
+  destination: GeoPoint & { name: string | null }
+  current_position: (GeoPoint & { recorded_at: string }) | null
+  total_distance_km: number
+  remaining_distance_km: number
+  progress_pct: number
+  pace_km_per_day: number
+  eta: string | null
+  required_inventory_date: string | null
+  slack_days: number | null
+  on_track: boolean
+  path: Array<GeoPoint & { recorded_at: string }>
+}
+
+export interface PoBrief {
+  purchase_order_id: number
+  po_number: string
+  po_status: POStatus
+  component_name: string | null
+  quantity: number
+  unit: string | null
+  supplier_id: number
+  supplier_name: string | null
+  supplier_location: string | null
+  supplier_latitude: number | null
+  supplier_longitude: number | null
+  required_by: string | null
+}
+
+export interface Delivery extends PoBrief {
+  shipment_id: number
+  provider: string | null
+  fleetbase_order_id: string | null
+  fleetbase_status: string | null
+  tracking_number: string | null
+  driver: { id: string; name: string | null } | null
+  synced_at: string | null
+  tracking: TrackingSummary
+}
+
+export interface DeliveriesResponse {
+  deliveries: Delivery[]
+  ready_to_ship: PoBrief[]
+}
+
+export interface FleetDriver {
+  id: string
+  name: string | null
+  phone: string | null
+  online: boolean
+  status: string | null
+  vehicle_name: string | null
+  current_order: string | null
+  location: GeoPoint | null
+  updated_at: string | null
+}
+
+export interface FleetbaseStatus {
+  configured: boolean
+  api_url: string | null
+  console_url: string | null
+  webhook_signing: boolean
+  autosync: { running: boolean; interval_seconds: number; last_run_at: string | null; last_synced: number; last_error: string | null }
+  fail_reasons: Record<string, string>
+  fail_outcomes: Record<string, string>
+}
+
+export interface DeliveryActionResult {
+  order_id: string
+  fleetbase_status: string | null
+  outcome: string
+}
+
+export interface ShipmentInput {
+  mode?: string
+  origin_name?: string
+  origin_latitude?: number
+  origin_longitude?: number
+  destination_name?: string
+  destination_latitude?: number
+  destination_longitude?: number
+}
+
+// ---- Order Assistant (agent, paperwork, messages) ---------------------------
+export interface BuyerProfile {
+  id: number
+  name: string
+  company_name: string | null
+  delivery_city: string | null
+  delivery_address: string | null
+  delivery_latitude: number | null
+  delivery_longitude: number | null
+}
+
+export interface AgentStep {
+  tool: string
+  arguments: Record<string, unknown>
+  ok: boolean
+  result: Record<string, any>
+}
+
+export interface AgentRun {
+  id: number
+  goal: string
+  mode: 'llm' | 'playbook'
+  status: 'running' | 'completed' | 'failed'
+  context: Record<string, unknown> | null
+  steps: AgentStep[]
+  summary: string | null
+  created_at: string
+  finished_at: string | null
+}
+
+export interface Recommendation {
+  rank: number
+  supplier_id: number
+  supplier_name: string
+  final_score: number
+  explanation: string
+  risk_flags: string[]
+  has_quotation: boolean
+}
+
+export interface SupplierMessage {
+  id: number
+  supplier_id: number
+  direction: string
+  channel: string
+  status: 'DRAFT' | 'APPROVED' | 'SENT' | 'RECEIVED' | 'FAILED'
+  subject: string | null
+  body: string
+  purchase_order_id: number | null
+  document_id: number | null
+  created_at: string
+  sent_at: string | null
+}
+
+export interface ProcurementDocument {
+  id: number
+  doc_type: string
+  status: string
+  title: string
+  content: string
 }

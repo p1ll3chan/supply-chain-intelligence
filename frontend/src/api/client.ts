@@ -8,6 +8,16 @@ import type {
   PredictionHistoryEntry,
   InventoryRiskResponse,
   IntelligenceReport,
+  DeliveriesResponse,
+  DeliveryActionResult,
+  FleetbaseStatus,
+  FleetDriver,
+  ShipmentInput,
+  TrackingSummary,
+  AgentRun,
+  BuyerProfile,
+  ProcurementDocument,
+  SupplierMessage,
 } from './types'
 
 const BASE = '/api/v1'
@@ -71,7 +81,7 @@ export const api = {
     body: JSON.stringify(data),
   }),
   getQuotationForSupplier: (componentId: number, supplierId: number) =>
-    request<{ quotation_id: number; price: number; lead_time_days: number; quality_score: number; moq: number }>(
+    request<{ quotation_id: number; price: number; currency: string; lead_time_days: number; quality_score: number; moq: number }>(
       `/purchase-orders/quotations/by-supplier/${componentId}/${supplierId}`
     ),
   updatePOStatus: (poId: number, status: string) =>
@@ -100,4 +110,43 @@ export const api = {
   // Inventory Risk
   getInventoryRisk: (poId: number) =>
     request<InventoryRiskResponse>(`/purchase-orders/${poId}/inventory-risk`),
+
+  // Deliveries (Fleetbase runs dispatch, drivers and GPS underneath)
+  getDeliveries: () => request<DeliveriesResponse>('/deliveries'),
+  getFleetbaseStatus: () => request<FleetbaseStatus>('/integrations/fleetbase/status'),
+  getDrivers: () => request<FleetDriver[]>('/integrations/fleetbase/drivers'),
+  addDriver: (name: string, phone?: string) =>
+    request<FleetDriver>('/integrations/fleetbase/drivers', {
+      method: 'POST',
+      body: JSON.stringify({ name, phone: phone || null }),
+    }),
+  registerShipment: (poId: number, body: ShipmentInput) =>
+    request<TrackingSummary>(`/purchase-orders/${poId}/shipment`, { method: 'POST', body: JSON.stringify(body) }),
+  sendToFleetbase: (poId: number) =>
+    request<{ fleetbase_order_id: string }>(`/purchase-orders/${poId}/fleetbase-order`, { method: 'POST' }),
+  syncDelivery: (poId: number) =>
+    request<DeliveryActionResult>(`/purchase-orders/${poId}/fleetbase-sync`, { method: 'POST' }),
+  dispatchDelivery: (poId: number, driverId: string) =>
+    request<DeliveryActionResult>(`/purchase-orders/${poId}/fleetbase-dispatch`, {
+      method: 'POST',
+      body: JSON.stringify({ driver_id: driverId }),
+    }),
+  completeDelivery: (poId: number) =>
+    request<DeliveryActionResult>(`/purchase-orders/${poId}/fleetbase-complete`, { method: 'POST' }),
+  failDelivery: (poId: number, reason: string, outcome: string) =>
+    request<DeliveryActionResult>(`/purchase-orders/${poId}/fleetbase-fail`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, outcome }),
+    }),
+
+  // Order Assistant: agent runs, drafted paperwork and supplier messages
+  getBuyers: () => request<BuyerProfile[]>('/buyers'),
+  runAgent: (goal: string, context: Record<string, number | string | undefined>) =>
+    request<AgentRun>('/agent/runs', { method: 'POST', body: JSON.stringify({ goal, context }) }),
+  getMessagesForPo: (poId: number) => request<SupplierMessage[]>(`/messages?purchase_order_id=${poId}`),
+  getDocument: (docId: number) => request<ProcurementDocument>(`/paperwork/${docId}`),
+  approveMessage: (messageId: number) =>
+    request<SupplierMessage>(`/messages/${messageId}/approve`, { method: 'POST', body: JSON.stringify({}) }),
+  sendMessage: (messageId: number) =>
+    request<SupplierMessage>(`/messages/${messageId}/send`, { method: 'POST' }),
 }

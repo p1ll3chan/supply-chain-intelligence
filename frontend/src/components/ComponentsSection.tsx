@@ -3,6 +3,8 @@ import { api } from '../api/client'
 import type { Component } from '../api/types'
 import { LoadingSpinner } from './LoadingSpinner'
 import { ErrorMessage } from './ErrorMessage'
+import { Badge, Card, EmptyState, PageHeader, Stat, formatDate, formatNumber } from './ui'
+import { UploadIcon } from './icons'
 
 export function ComponentsSection() {
   const [components, setComponents] = useState<Component[]>([])
@@ -39,57 +41,95 @@ export function ComponentsSection() {
     }
   }
 
-  if (loading) return <LoadingSpinner />
-  if (error) return <ErrorMessage message={error} onRetry={load} />
+  const importButton = (
+    <>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".xlsx,.xls"
+        onChange={handleImport}
+        hidden
+        id="component-import-input"
+      />
+      <button
+        className="btn btn-primary"
+        onClick={() => fileInputRef.current?.click()}
+        disabled={importing}
+      >
+        <UploadIcon />
+        {importing ? 'Importing...' : 'Import Excel'}
+      </button>
+    </>
+  )
+
+  const header = (
+    <PageHeader
+      title="Components"
+      description="The parts on your bill of materials, with how many you need and by when."
+      actions={importButton}
+    />
+  )
+
+  if (loading) return <section data-testid="components-section">{header}<LoadingSpinner /></section>
+  if (error) return <section data-testid="components-section">{header}<ErrorMessage message={error} onRetry={load} /></section>
+
+  const categories = new Set(components.map((c) => c.component_category))
+  const totalUnits = components.reduce((sum, c) => sum + c.quantity_required, 0)
+  const earliest = [...components].sort((a, b) => a.required_date.localeCompare(b.required_date))[0]
 
   return (
     <section data-testid="components-section">
-      <h2>Components</h2>
-
-      <div className="controls">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".xlsx,.xls"
-          onChange={handleImport}
-          style={{ display: 'none' }}
-          id="component-import-input"
-        />
-        <button
-          className="btn btn-primary"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={importing}
-        >
-          {importing ? 'Importing...' : 'Import Excel'}
-        </button>
-        {importError && <ErrorMessage message={importError} />}
-      </div>
+      {header}
+      {importError && <ErrorMessage message={importError} />}
 
       {components.length === 0 ? (
-        <p className="empty-state">No components imported yet.</p>
+        <Card>
+          <EmptyState
+            title="No components yet"
+            description="Import an Excel BOM with component name, category, quantity, unit and required date."
+            action={importButton}
+          />
+        </Card>
       ) : (
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Category</th>
-              <th>Qty Required</th>
-              <th>Unit</th>
-              <th>Required Date</th>
-            </tr>
-          </thead>
-          <tbody>
-            {components.map((c) => (
-              <tr key={c.id}>
-                <td>{c.component_name}</td>
-                <td>{c.component_category}</td>
-                <td>{c.quantity_required}</td>
-                <td>{c.unit}</td>
-                <td>{new Date(c.required_date).toLocaleDateString()}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          <div className="stat-grid">
+            <Stat label="Components" value={components.length} />
+            <Stat label="Categories" value={categories.size} />
+            <Stat label="Units required" value={formatNumber(totalUnits)} />
+            <Stat
+              label="Earliest need date"
+              value={formatDate(earliest?.required_date)}
+              hint={earliest?.component_name}
+            />
+          </div>
+
+          <Card title="Bill of materials" subtitle={`${components.length} components`} flush>
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Category</th>
+                    <th className="num">Qty required</th>
+                    <th>Unit</th>
+                    <th>Required by</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {components.map((c) => (
+                    <tr key={c.id}>
+                      <td className="cell-strong">{c.component_name}</td>
+                      <td><Badge>{c.component_category}</Badge></td>
+                      <td className="num">{formatNumber(c.quantity_required)}</td>
+                      <td className="cell-muted">{c.unit}</td>
+                      <td>{formatDate(c.required_date)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </>
       )}
     </section>
   )

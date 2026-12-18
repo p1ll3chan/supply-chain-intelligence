@@ -3,6 +3,51 @@ import { api } from '../api/client'
 import type { PurchaseOrder, InventoryRiskResponse } from '../api/types'
 import { LoadingSpinner } from './LoadingSpinner'
 import { ErrorMessage } from './ErrorMessage'
+import { Badge, Card, EmptyState, PageHeader, SelectField, Stat, formatNumber, type Tone } from './ui'
+import { AlertIcon, CheckIcon } from './icons'
+
+function overall(risk: InventoryRiskResponse): { tone: Tone; label: string } {
+  if (risk.is_critical) return { tone: 'danger', label: 'Critical' }
+  if (risk.stockout_risk || risk.safety_stock_violation) return { tone: 'warning', label: 'At risk' }
+  return { tone: 'success', label: 'Healthy' }
+}
+
+/** Stock runway vs delivery: does stock run out before the order arrives? */
+function Runway({ risk }: { risk: InventoryRiskResponse }) {
+  const stockout = Math.max(0, risk.days_until_stockout)
+  const arrival = Math.max(0, risk.days_until_arrival)
+  const span = Math.max(stockout, arrival, 1) * 1.1
+  const gap = arrival - stockout
+  const short = gap > 0
+
+  return (
+    <div className="runway">
+      <div className="runway-track">
+        <span
+          className={`runway-fill ${short ? 'fill-danger' : 'fill-success'}`}
+          style={{ width: `${(stockout / span) * 100}%` }}
+        />
+        <span className="runway-marker" style={{ left: `${(arrival / span) * 100}%` }}>
+          <span className="runway-marker-label">Delivery, day {risk.days_until_arrival}</span>
+        </span>
+      </div>
+      <div className="runway-scale">
+        <span>Today</span>
+        <span
+          className="runway-stockout"
+          style={{ left: `${Math.min(85, Math.max(15, (stockout / span) * 100))}%` }}
+        >
+          Stock lasts {risk.days_until_stockout} days
+        </span>
+      </div>
+      <p className={`runway-verdict tone-${short ? 'danger' : 'success'}`}>
+        {short
+          ? `Stock runs out ${gap} day${gap === 1 ? '' : 's'} before the delivery arrives.`
+          : `Delivery lands with ${-gap} day${gap === -1 ? '' : 's'} of stock to spare.`}
+      </p>
+    </div>
+  )
+}
 
 export function InventoryRisk() {
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
@@ -12,7 +57,12 @@ export function InventoryRisk() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    api.getPurchaseOrders().then(setOrders).catch(() => {})
+    api.getPurchaseOrders()
+      .then((list) => {
+        setOrders(list)
+        if (list.length > 0) setSelectedId((current) => current ?? list[0].id)
+      })
+      .catch((e) => setError(e.message))
   }, [])
 
   useEffect(() => {
@@ -26,99 +76,85 @@ export function InventoryRisk() {
       .finally(() => setLoading(false))
   }, [selectedId])
 
+  const status = risk ? overall(risk) : null
+  const profile = risk?.inventory_profile
+
   return (
     <section data-testid="inventory-risk-section">
-      <h2>Inventory Risk</h2>
+      <PageHeader
+        title="Inventory Risk"
+        description="Whether you will run short before an order arrives, and how much production is exposed."
+        actions={
+          orders.length > 0 ? (
+            <SelectField
+              label="Purchase order"
+              value={selectedId}
+              onChange={setSelectedId}
+              placeholder="Choose an order"
+              options={orders.map((po) => ({ value: po.id, label: po.po_number }))}
+            />
+          ) : undefined
+        }
+      />
 
-      <div className="controls">
-        <label>
-          Select Purchase Order:
-          <select
-            value={selectedId ?? ''}
-            onChange={(e) => setSelectedId(Number(e.target.value) || null)}
-          >
-            <option value="">-- choose --</option>
-            {orders.map((po) => (
-              <option key={po.id} value={po.id}>
-                {po.po_number}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      {loading && <LoadingSpinner />}
       {error && <ErrorMessage message={error} />}
+      {loading && <LoadingSpinner label="Checking stock..." />}
 
-      {risk && (
-        <div className="risk-card" data-testid="risk-result">
-          <div className="risk-header">
-            <h3>
-              {risk.component_name} — {risk.po_number}
-            </h3>
-            {risk.is_critical && <span className="critical-badge">CRITICAL</span>}
+      {!loading && !error && orders.length === 0 && (
+        <Card>
+          <EmptyState
+            title="No orders to check"
+            description="Inventory risk is worked out per purchase order. Place one from Supplier Intelligence first."
+          />
+        </Card>
+      )}
+
+      {risk && status && profile && (
+        <div data-testid="risk-result">
+          <Card
+            title={`${risk.component_name} · ${risk.po_number}`}
+            actions={<Badge tone={status.tone}>{status.label}</Badge>}
+          >
+            <div className={`callout callout-${status.tone}`}>
+              <span className="callout-icon">{status.tone === 'success' ? <CheckIcon /> : <AlertIcon />}</span>
+              <p className="callout-text">{risk.risk_summary}</p>
+            </div>
+            <Runway risk={risk} />
+          </Card>
+
+          <div className="stat-grid">
+            <Stat label="Available stock" value={formatNumber(risk.available_stock)} hint="On hand minus reserved" />
+            <Stat
+              label="Projected at arrival"
+              value={formatNumber(risk.projected_stock_at_arrival)}
+              tone={risk.projected_stock_at_arrival < 0 ? 'danger' : 'success'}
+            />
+            <Stat
+              label="Production units at risk"
+              value={formatNumber(risk.production_units_at_risk)}
+              tone={risk.production_units_at_risk > 0 ? 'danger' : 'success'}
+            />
+            <Stat
+              label="Safety stock"
+              value={risk.safety_stock_violation ? 'Breached' : 'OK'}
+              tone={risk.safety_stock_violation ? 'warning' : 'success'}
+              hint={`Minimum ${formatNumber(profile.safety_stock)}`}
+            />
           </div>
 
-          <div className="risk-grid">
-            <div className="metric">
-              <span className="metric-label">Available Stock</span>
-              <span className="metric-value">{risk.available_stock}</span>
-            </div>
-            <div className="metric">
-              <span className="metric-label">Projected at Arrival</span>
-              <span
-                className="metric-value"
-                style={{ color: risk.projected_stock_at_arrival < 0 ? '#ef4444' : '#10b981' }}
-              >
-                {risk.projected_stock_at_arrival}
-              </span>
-            </div>
-            <div className="metric">
-              <span className="metric-label">Days Until Stockout</span>
-              <span className="metric-value">{risk.days_until_stockout}</span>
-            </div>
-            <div className="metric">
-              <span className="metric-label">Days Until Arrival</span>
-              <span className="metric-value">{risk.days_until_arrival}</span>
-            </div>
-            <div className="metric">
-              <span className="metric-label">Stockout Risk</span>
-              <span className="metric-value" style={{ color: risk.stockout_risk ? '#ef4444' : '#10b981' }}>
-                {risk.stockout_risk ? 'YES' : 'NO'}
-              </span>
-            </div>
-            <div className="metric">
-              <span className="metric-label">Safety Stock Violation</span>
-              <span className="metric-value" style={{ color: risk.safety_stock_violation ? '#ef4444' : '#10b981' }}>
-                {risk.safety_stock_violation ? 'YES' : 'NO'}
-              </span>
-            </div>
-            <div className="metric">
-              <span className="metric-label">Production Units at Risk</span>
-              <span className="metric-value" style={{ color: risk.production_units_at_risk > 0 ? '#ef4444' : '#10b981' }}>
-                {risk.production_units_at_risk}
-              </span>
-            </div>
-          </div>
-
-          <div className="risk-summary">
-            <strong>Risk Summary:</strong> {risk.risk_summary}
-          </div>
-
-          <div className="inventory-profile">
-            <h4>Inventory Profile</h4>
-            <div className="profile-grid">
-              <div>Current Stock: {risk.inventory_profile.current_stock}</div>
-              <div>Reserved: {risk.inventory_profile.reserved_stock}</div>
-              <div>Safety Stock: {risk.inventory_profile.safety_stock}</div>
-              <div>Daily Consumption: {risk.inventory_profile.daily_consumption}</div>
-            </div>
-          </div>
+          <Card title="Inventory profile">
+            <dl className="kv-grid">
+              <div><dt>Current stock</dt><dd>{formatNumber(profile.current_stock)}</dd></div>
+              <div><dt>Reserved</dt><dd>{formatNumber(profile.reserved_stock)}</dd></div>
+              <div><dt>Safety stock</dt><dd>{formatNumber(profile.safety_stock)}</dd></div>
+              <div><dt>Daily consumption</dt><dd>{formatNumber(profile.daily_consumption)} / day</dd></div>
+            </dl>
+          </Card>
         </div>
       )}
 
       {!loading && selectedId && !risk && !error && (
-        <p className="empty-state">No risk data available for this order.</p>
+        <Card><EmptyState title="No risk data for this order" /></Card>
       )}
     </section>
   )

@@ -3,12 +3,16 @@ import { api } from '../api/client'
 import type { PurchaseOrder, PredictionResponse, PredictionHistoryEntry } from '../api/types'
 import { LoadingSpinner } from './LoadingSpinner'
 import { ErrorMessage } from './ErrorMessage'
+import { Badge, Card, EmptyState, PageHeader, SelectField, Stat, formatDate, type Tone } from './ui'
+import { statusLabel } from './PurchaseOrdersSection'
 
-const RISK_COLORS: Record<string, string> = {
-  low: '#10b981',
-  medium: '#f59e0b',
-  high: '#ef4444',
+const RISK_TONES: Record<string, Tone> = { low: 'success', medium: 'warning', high: 'danger' }
+
+function riskLabel(level: string): string {
+  return `${level.charAt(0).toUpperCase()}${level.slice(1)} risk`
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000
 
 interface SimState {
   day: number
@@ -33,7 +37,7 @@ function simulateTimeline(base: PredictionResponse, totalDays: number): SimState
       events.push({ day, type: 'SHIPMENT_DISPATCHED', description: 'Shipment dispatched from factory' })
     }
     if (day === Math.floor(totalDays * 0.55)) {
-      events.push({ day, type: 'SUPPLIER_DELAY', description: 'Customs delay — 3 day hold' })
+      events.push({ day, type: 'SUPPLIER_DELAY', description: 'Customs delay, 3 day hold' })
     }
     if (day === Math.floor(totalDays * 0.75)) {
       events.push({ day, type: 'TRANSIT_DELAY', description: 'Weather disruption in transit' })
@@ -61,11 +65,16 @@ function simulateTimeline(base: PredictionResponse, totalDays: number): SimState
     if (adjustedDelay > 0.7) riskLevel = 'high'
     else if (adjustedDelay > 0.3) riskLevel = 'medium'
 
+    // Shift the arrival date by however far the simulated events moved it
+    const shiftDays = adjustedDays + day - baseDays
+    const arrival = new Date(new Date(base.predicted_arrival_date).getTime() + shiftDays * DAY_MS)
+
     states.push({
       day,
       events,
       prediction: {
         ...base,
+        predicted_arrival_date: Number.isNaN(arrival.getTime()) ? base.predicted_arrival_date : arrival.toISOString(),
         predicted_days_remaining: adjustedDays,
         delay_probability: adjustedDelay,
         risk_level: riskLevel,
@@ -74,6 +83,15 @@ function simulateTimeline(base: PredictionResponse, totalDays: number): SimState
     })
   }
   return states
+}
+
+/** Days between predicted arrival and the date stock is needed (positive = early). */
+function slackDays(p: PredictionResponse): number | null {
+  if (!p.required_inventory_date) return null
+  const need = new Date(p.required_inventory_date).getTime()
+  const arrive = new Date(p.predicted_arrival_date).getTime()
+  if (Number.isNaN(need) || Number.isNaN(arrive)) return null
+  return Math.round((need - arrive) / DAY_MS)
 }
 
 export function ArrivalPrediction() {
@@ -91,8 +109,16 @@ export function ArrivalPrediction() {
   const [simTotalDays, setSimTotalDays] = useState(30)
 
   useEffect(() => {
-    api.getPurchaseOrders().then(setOrders).catch(() => {})
+    api.getPurchaseOrders()
+      .then((list) => {
+        setOrders(list)
+        if (list.length > 0) setSelectedId((current) => current ?? list[0].id)
+      })
+      .catch((e) => setError(e.message))
   }, [])
+
+  const selectedOrder = orders.find((o) => o.id === selectedId)
+  const closed = selectedOrder?.status === 'DELIVERED' || selectedOrder?.status === 'CANCELLED'
 
   useEffect(() => {
     if (!selectedId) return
@@ -100,8 +126,15 @@ export function ArrivalPrediction() {
     setError(null)
     setPrediction(null)
     setHistory([])
-    setSimMode(false)
     setSimStates([])
+    if (closed) {
+      // Nothing left to predict; show how the forecast evolved instead
+      api.getPredictionHistory(selectedId)
+        .then(setHistory)
+        .catch(() => setHistory([]))
+        .finally(() => setLoading(false))
+      return
+    }
     Promise.all([
       api.getPrediction(selectedId),
       api.getPredictionHistory(selectedId).catch(() => [] as PredictionHistoryEntry[]),
@@ -109,201 +142,249 @@ export function ArrivalPrediction() {
       .then(([pred, hist]) => {
         setPrediction(pred)
         setHistory(hist)
-        // Pre-compute simulation timeline
-        const states = simulateTimeline(pred, simTotalDays)
-        setSimStates(states)
+        setSimStates(simulateTimeline(pred, simTotalDays))
+        setSimDay(0)
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
-  }, [selectedId, simTotalDays])
+  }, [selectedId, simTotalDays, closed])
 
-  const currentSim = simMode && simStates.length > 0 ? simStates[simDay] : null
-  const displayPrediction = currentSim ? currentSim.prediction : prediction
+  const currentSim = simMode && simStates.length > 0 ? simStates[Math.min(simDay, simStates.length - 1)] : null
+  const shown = currentSim ? currentSim.prediction : prediction
+  const slack = shown ? slackDays(shown) : null
+  const pastEvents = simMode ? simStates.slice(0, simDay + 1).flatMap((s) => s.events) : []
 
   return (
     <section data-testid="arrival-prediction-section">
-      <h2>Arrival Prediction</h2>
+      <PageHeader
+        title="Arrival Prediction"
+        description="When each order is likely to land, and how likely it is to slip."
+        actions={
+          orders.length > 0 ? (
+            <SelectField
+              label="Purchase order"
+              value={selectedId}
+              onChange={setSelectedId}
+              placeholder="Choose an order"
+              options={orders.map((po) => ({ value: po.id, label: `${po.po_number} · ${statusLabel(po.status)}` }))}
+            />
+          ) : undefined
+        }
+      />
 
-      <div className="controls">
-        <label>
-          Select Purchase Order:
-          <select
-            value={selectedId ?? ''}
-            onChange={(e) => setSelectedId(Number(e.target.value) || null)}
-          >
-            <option value="">-- choose --</option>
-            {orders.map((po) => (
-              <option key={po.id} value={po.id}>
-                {po.po_number} ({po.status})
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      {loading && <LoadingSpinner />}
       {error && <ErrorMessage message={error} />}
+      {loading && <LoadingSpinner label="Predicting arrival..." />}
 
-      {prediction && (
+      {!loading && !error && orders.length === 0 && (
+        <Card>
+          <EmptyState
+            title="No orders to predict"
+            description="Place an order from Supplier Intelligence and its arrival forecast shows up here."
+          />
+        </Card>
+      )}
+
+      {!loading && closed && selectedOrder && (
+        <Card className="hero-card">
+          <div className="hero">
+            <div>
+              <p className="hero-kicker">{selectedOrder.status === 'DELIVERED' ? 'Delivered' : 'Cancelled'}</p>
+              <p className="hero-value">
+                {selectedOrder.status === 'DELIVERED'
+                  ? formatDate(selectedOrder.updated_at ?? selectedOrder.created_at)
+                  : 'No delivery'}
+              </p>
+              <p className="hero-sub">
+                {selectedOrder.status === 'DELIVERED'
+                  ? `Needed by ${formatDate(selectedOrder.required_inventory_date)}. Nothing left to predict.`
+                  : 'This order was cancelled, so there is no arrival to predict.'}
+              </p>
+            </div>
+            <Badge tone={selectedOrder.status === 'DELIVERED' ? 'success' : 'danger'}>
+              {statusLabel(selectedOrder.status)}
+            </Badge>
+          </div>
+        </Card>
+      )}
+
+      {!loading && closed && history.length > 0 && (
+        <Card title="Forecast history" subtitle="How the prediction changed while the order was on its way." flush>
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Recorded</th>
+                  <th>Predicted arrival</th>
+                  <th className="num">Delay prob.</th>
+                  <th>Risk</th>
+                  <th>Trigger</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((h) => (
+                  <tr key={h.id}>
+                    <td className="cell-muted">{new Date(h.created_at).toLocaleString()}</td>
+                    <td>{formatDate(h.predicted_arrival_date)}</td>
+                    <td className="num">{(h.delay_probability * 100).toFixed(1)}%</td>
+                    <td><Badge tone={RISK_TONES[h.risk_level] ?? 'neutral'}>{riskLabel(h.risk_level)}</Badge></td>
+                    <td className="cell-muted">{h.triggering_event_id ? `Event #${h.triggering_event_id}` : 'Initial'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {!loading && shown && (
         <>
-          {/* Time Simulation Controls */}
-          <div className="sim-controls">
-            <label className="sim-toggle">
-              <input
-                type="checkbox"
-                checked={simMode}
-                onChange={(e) => {
-                  setSimMode(e.target.checked)
-                  setSimDay(0)
-                }}
-              />
-              Time Simulation Mode
-            </label>
-            {simMode && (
-              <div className="sim-slider">
-                <label>
-                  Total timeline:
-                  <select
-                    value={simTotalDays}
-                    onChange={(e) => setSimTotalDays(Number(e.target.value))}
-                  >
-                    <option value={14}>14 days</option>
-                    <option value={30}>30 days</option>
-                    <option value={60}>60 days</option>
-                  </select>
-                </label>
-                <label>
-                  Day {simDay} / {simTotalDays}
-                  <input
-                    type="range"
-                    min={0}
-                    max={simTotalDays}
-                    value={simDay}
-                    onChange={(e) => setSimDay(Number(e.target.value))}
-                  />
-                </label>
-                {currentSim && currentSim.events.length > 0 && (
-                  <div className="sim-events">
-                    {currentSim.events.map((ev, i) => (
-                      <span key={i} className={`sim-event sim-event-${ev.type.toLowerCase().includes('delay') ? 'bad' : 'good'}`}>
-                        Day {ev.day}: {ev.description}
-                      </span>
-                    ))}
-                  </div>
-                )}
+          <Card className="hero-card">
+            <div className="hero">
+              <div>
+                <p className="hero-kicker">
+                  {currentSim ? `Simulated, day ${currentSim.day} of ${simTotalDays}` : 'Expected arrival'}
+                </p>
+                <p className="hero-value">{formatDate(shown.predicted_arrival_date)}</p>
+                <p className="hero-sub">
+                  {slack === null
+                    ? 'No need-by date on this order.'
+                    : slack >= 0
+                      ? `${slack} day${slack === 1 ? '' : 's'} before it's needed (${formatDate(shown.required_inventory_date)}).`
+                      : `${-slack} day${slack === -1 ? '' : 's'} after it's needed (${formatDate(shown.required_inventory_date)}).`}
+                </p>
               </div>
-            )}
+              <Badge tone={RISK_TONES[shown.risk_level] ?? 'neutral'}>{riskLabel(shown.risk_level)}</Badge>
+            </div>
+          </Card>
+
+          <div className="stat-grid">
+            <Stat label="Days remaining" value={shown.predicted_days_remaining} />
+            <Stat
+              label="Delay probability"
+              value={`${(shown.delay_probability * 100).toFixed(1)}%`}
+              tone={RISK_TONES[shown.risk_level]}
+            />
+            <Stat
+              label="Risk level"
+              value={shown.risk_level.toUpperCase()}
+              tone={RISK_TONES[shown.risk_level]}
+            />
+            <Stat
+              label="On time?"
+              value={shown.is_predicted_late || (slack !== null && slack < 0) ? 'Late' : 'On time'}
+              tone={shown.is_predicted_late || (slack !== null && slack < 0) ? 'danger' : 'success'}
+            />
           </div>
 
-          {/* Prediction Card */}
-          {displayPrediction && (
-            <div className="prediction-card" data-testid="prediction-result">
-              <div className="prediction-grid">
-                <div className="metric">
-                  <span className="metric-label">Predicted Arrival</span>
-                  <span className="metric-value">
-                    {new Date(displayPrediction.predicted_arrival_date).toLocaleDateString()}
-                  </span>
+          <Card
+            title="What-if simulation"
+            subtitle="Step through a typical shipment with sample delays to see how the forecast moves."
+            actions={
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  checked={simMode}
+                  onChange={(e) => {
+                    setSimMode(e.target.checked)
+                    setSimDay(0)
+                  }}
+                />
+                <span className="switch-track" aria-hidden="true" />
+                <span>Simulate</span>
+              </label>
+            }
+          >
+            {simMode ? (
+              <div className="sim">
+                <div className="sim-controls">
+                  <label className="select-field compact">
+                    <span className="select-label">Timeline</span>
+                    <select value={simTotalDays} onChange={(e) => setSimTotalDays(Number(e.target.value))}>
+                      <option value={14}>14 days</option>
+                      <option value={30}>30 days</option>
+                      <option value={60}>60 days</option>
+                    </select>
+                  </label>
+                  <label className="range-field">
+                    <span className="select-label">Day {simDay} of {simTotalDays}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={simTotalDays}
+                      value={simDay}
+                      onChange={(e) => setSimDay(Number(e.target.value))}
+                    />
+                  </label>
                 </div>
-                <div className="metric">
-                  <span className="metric-label">Days Remaining</span>
-                  <span className="metric-value">{displayPrediction.predicted_days_remaining}</span>
-                </div>
-                <div className="metric">
-                  <span className="metric-label">Delay Probability</span>
-                  <span className="metric-value">
-                    {(displayPrediction.delay_probability * 100).toFixed(1)}%
-                  </span>
-                </div>
-                <div className="metric">
-                  <span className="metric-label">Risk Level</span>
-                  <span
-                    className="metric-value risk-badge"
-                    style={{ color: RISK_COLORS[displayPrediction.risk_level] || '#6b7280' }}
-                  >
-                    {displayPrediction.risk_level.toUpperCase()}
-                  </span>
-                </div>
-                <div className="metric">
-                  <span className="metric-label">Predicted Late</span>
-                  <span className="metric-value">
-                    {displayPrediction.is_predicted_late ? 'Yes' : 'No'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
 
-          {/* Timeline visualization */}
-          {simMode && simStates.length > 0 && (
-            <div className="timeline-bar">
-              <div className="timeline-track">
-                {simStates.map((s, i) => {
-                  const color = s.prediction.risk_level === 'high' ? '#ef4444'
-                    : s.prediction.risk_level === 'medium' ? '#f59e0b' : '#10b981'
-                  return (
-                    <div
+                <div className="timeline" aria-hidden="true">
+                  {simStates.map((s, i) => (
+                    <span
                       key={i}
-                      className="timeline-segment"
-                      style={{
-                        background: i <= simDay ? color : '#e2e8f0',
-                        width: `${100 / simStates.length}%`,
-                      }}
+                      className={`timeline-seg ${i <= simDay ? `fill-${RISK_TONES[s.prediction.risk_level]}` : ''}`}
                       title={`Day ${i}: ${s.prediction.risk_level} risk`}
                     />
-                  )
-                })}
+                  ))}
+                </div>
+                <div className="legend">
+                  <span><i className="dot fill-success" /> Low</span>
+                  <span><i className="dot fill-warning" /> Medium</span>
+                  <span><i className="dot fill-danger" /> High</span>
+                </div>
+
+                {pastEvents.length > 0 ? (
+                  <ol className="event-list">
+                    {pastEvents.map((ev) => (
+                      <li key={`${ev.day}-${ev.type}`} className={ev.type.includes('DELAY') ? 'bad' : 'good'}>
+                        <span className="event-day">Day {ev.day}</span>
+                        {ev.description}
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="muted">Move the slider to play out shipment events.</p>
+                )}
               </div>
-              <div className="timeline-legend">
-                <span className="legend-item"><span className="legend-dot" style={{ background: '#10b981' }} /> Low Risk</span>
-                <span className="legend-item"><span className="legend-dot" style={{ background: '#f59e0b' }} /> Medium Risk</span>
-                <span className="legend-item"><span className="legend-dot" style={{ background: '#ef4444' }} /> High Risk</span>
+            ) : (
+              <p className="muted">Off. Showing the model's current forecast.</p>
+            )}
+          </Card>
+
+          {history.length > 0 && !simMode && (
+            <Card title="Forecast history" subtitle="How the prediction changed as events came in." flush>
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Recorded</th>
+                      <th>Predicted arrival</th>
+                      <th className="num">Days left</th>
+                      <th className="num">Delay prob.</th>
+                      <th>Risk</th>
+                      <th>Trigger</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.map((h) => (
+                      <tr key={h.id}>
+                        <td className="cell-muted">{new Date(h.created_at).toLocaleString()}</td>
+                        <td>{formatDate(h.predicted_arrival_date)}</td>
+                        <td className="num">{h.predicted_days_remaining}</td>
+                        <td className="num">{(h.delay_probability * 100).toFixed(1)}%</td>
+                        <td><Badge tone={RISK_TONES[h.risk_level] ?? 'neutral'}>{riskLabel(h.risk_level)}</Badge></td>
+                        <td className="cell-muted">{h.triggering_event_id ? `Event #${h.triggering_event_id}` : 'Initial'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            </div>
+            </Card>
           )}
         </>
       )}
 
-      {/* Prediction History */}
-      {history.length > 0 && !simMode && (
-        <div className="prediction-history">
-          <h3>Prediction History</h3>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Predicted Arrival</th>
-                <th>Days Remaining</th>
-                <th>Delay Prob</th>
-                <th>Risk</th>
-                <th>Trigger</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((h) => (
-                <tr key={h.id}>
-                  <td>{new Date(h.created_at).toLocaleString()}</td>
-                  <td>{new Date(h.predicted_arrival_date).toLocaleDateString()}</td>
-                  <td>{h.predicted_days_remaining}</td>
-                  <td>{(h.delay_probability * 100).toFixed(1)}%</td>
-                  <td>
-                    <span
-                      className="risk-badge"
-                      style={{ color: RISK_COLORS[h.risk_level] || '#6b7280' }}
-                    >
-                      {h.risk_level}
-                    </span>
-                  </td>
-                  <td>{h.triggering_event_id ? `Event #${h.triggering_event_id}` : 'Initial'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {!loading && selectedId && !prediction && !error && (
-        <p className="empty-state">No prediction available for this order.</p>
+      {!loading && selectedId && !closed && !prediction && !error && (
+        <Card><EmptyState title="No prediction for this order" /></Card>
       )}
     </section>
   )

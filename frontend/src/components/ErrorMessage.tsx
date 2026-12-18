@@ -1,3 +1,5 @@
+import { AlertIcon } from './icons'
+
 interface ErrorMessageProps {
   message: string
   onRetry?: () => void
@@ -5,10 +7,13 @@ interface ErrorMessageProps {
 
 export function ErrorMessage({ message, onRetry }: ErrorMessageProps) {
   return (
-    <div className="error-message" role="alert">
-      <p>{message}</p>
+    <div className="callout callout-danger" role="alert">
+      <span className="callout-icon">
+        <AlertIcon />
+      </span>
+      <p className="callout-text">{message}</p>
       {onRetry && (
-        <button onClick={onRetry} className="retry-btn">
+        <button onClick={onRetry} className="btn btn-secondary btn-sm">
           Retry
         </button>
       )}

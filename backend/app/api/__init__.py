@@ -14,6 +14,12 @@ from app.api.routes.purchase_orders import router as purchase_orders_router
 from app.api.routes.ml import router as ml_router
 from app.api.routes.supply_chain_events import router as supply_chain_events_router
 from app.api.routes.inventory_risk import router as inventory_risk_router
+from app.api.routes.sourcing import router as sourcing_router
+from app.api.routes.buyers import router as buyers_router
+from app.api.routes.paperwork import router as paperwork_router
+from app.api.routes.agent import router as agent_router
+from app.api.routes.tracking import router as tracking_router
+from app.api.routes.fleetbase import router as fleetbase_router
 
 api_router = APIRouter()
 
@@ -46,3 +52,13 @@ api_router.include_router(supply_chain_events_router)
 
 # Phase 10 — Inventory Risk
 api_router.include_router(inventory_risk_router)
+
+# Platform — multi-industry sourcing, buyer-perspective ranking, AI agent, live tracking
+api_router.include_router(sourcing_router)
+api_router.include_router(buyers_router)
+api_router.include_router(paperwork_router)
+api_router.include_router(agent_router)
+api_router.include_router(tracking_router)
+
+# Integrations — Fleetbase delivery execution and tracking webhooks
+api_router.include_router(fleetbase_router)

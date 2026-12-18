@@ -1,7 +1,7 @@
 # Project State
 
 ## Current Phase
-12 (COMPLETE)
+13: Multi-industry procurement platform (backend COMPLETE, dashboard next)
 
 ## Completed Phases
 - Phase 0 (Project Foundation and Development Environment)
@@ -17,6 +17,7 @@
 - Phase 10 (Inventory and Production Risk Engine)
 - Phase 11 (Frontend Dashboard Integration)
 - Phase 12 (End-to-End System Integration and Testing)
+- Phase 13 backend (India sourcing, buyer-perspective RAG ranking, AI agent + paperwork, live tracking, disruption engine): see docs/PLATFORM.md
 
 ## Current Status
 System complete. End-to-end workflow verified: component import → supplier discovery → RFQ creation/sending → quotations → scoring → RAG intelligence → purchase orders → ML prediction → supply chain events → updated predictions → inventory risk. 158/158 tests passing. Bug fix: `model_dump(mode='json')` for event payloads with datetime fields. Test infrastructure upgraded to in-memory SQLite with StaticPool for full isolation.
@@ -35,7 +36,9 @@ System complete. End-to-end workflow verified: component import → supplier dis
 - E2E Workflow tests (pytest) pass (12/12).
 - Frontend API client tests (vitest) pass (6/6).
 - Frontend App tests (vitest) pass (8/8).
-- **Total: 158/158 passing.**
+- Platform tests (pytest) pass (41/41).
+- **Total: 206 backend + 14 frontend = 220 passing.**
 
 ## Known Issues
-- None
+- No migrations: existing dev.db / Postgres volumes lack the new columns; recreate them.
+- Frontend does not yet expose Phase 13 features.

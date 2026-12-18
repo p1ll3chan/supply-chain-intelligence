@@ -3,71 +3,114 @@ import { api } from '../api/client'
 import type { Component, RankedSupplier, IntelligenceReport, PurchaseOrder } from '../api/types'
 import { LoadingSpinner } from './LoadingSpinner'
 import { ErrorMessage } from './ErrorMessage'
+import { ReportView } from './ReportView'
+import { OrderAssistant } from './OrderAssistant'
+import {
+  Badge,
+  Card,
+  EmptyState,
+  PageHeader,
+  ScoreBar,
+  SelectField,
+  formatMoney,
+  formatNumber,
+  metricLabel,
+  scoreTone,
+} from './ui'
+import { AlertIcon, CheckIcon, SparkIcon } from './icons'
+
+const SUGGESTED_QUESTIONS = [
+  'What are the risks?',
+  'How reliable are their lead times?',
+  'Any quality or compliance concerns?',
+]
 
 export function SupplierIntelligence() {
   const [components, setComponents] = useState<Component[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [ranking, setRanking] = useState<RankedSupplier[]>([])
-  const [report, setReport] = useState<IntelligenceReport | null>(null)
-  const [query, setQuery] = useState('')
+  const [activeSupplierId, setActiveSupplierId] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // PO creation state
-  const [selectedSupplier, setSelectedSupplier] = useState<RankedSupplier | null>(null)
+  // Intelligence query
+  const [query, setQuery] = useState('')
+  const [querying, setQuerying] = useState(false)
+  const [report, setReport] = useState<IntelligenceReport | null>(null)
+  const [queryError, setQueryError] = useState<string | null>(null)
+
+  // Purchase order creation
+  const [confirmingOrder, setConfirmingOrder] = useState(false)
   const [creating, setCreating] = useState(false)
   const [createdPO, setCreatedPO] = useState<PurchaseOrder | null>(null)
   const [poError, setPoError] = useState<string | null>(null)
 
   useEffect(() => {
-    api.getComponents().then(setComponents).catch(() => {})
+    api.getComponents()
+      .then((list) => {
+        setComponents(list)
+        // Open on the first component instead of an empty page
+        if (list.length > 0) setSelectedId((current) => current ?? list[0].id)
+      })
+      .catch((e) => setError(e.message))
   }, [])
+
+  /** Switch supplier and clear everything tied to the previous one. */
+  const selectSupplier = (supplierId: number | null) => {
+    setActiveSupplierId(supplierId)
+    setReport(null)
+    setQueryError(null)
+    setConfirmingOrder(false)
+    setCreatedPO(null)
+    setPoError(null)
+  }
 
   useEffect(() => {
     if (!selectedId) return
     setLoading(true)
     setError(null)
-    setReport(null)
-    setSelectedSupplier(null)
-    setCreatedPO(null)
+    setRanking([])
     api.getSupplierRanking(selectedId)
-      .then(setRanking)
+      .then((list) => {
+        setRanking(list)
+        selectSupplier(list[0]?.supplier_id ?? null)
+      })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
   }, [selectedId])
 
-  const handleQuery = () => {
-    if (!selectedId || ranking.length === 0) return
-    setLoading(true)
-    api.querySupplierIntelligence(ranking[0].supplier_id, query)
+  const selectedComp = components.find((c) => c.id === selectedId)
+  const active = ranking.find((r) => r.supplier_id === activeSupplierId) ?? null
+
+  const runQuery = (question: string) => {
+    if (!active || !question.trim()) return
+    setQuery(question)
+    setQuerying(true)
+    setQueryError(null)
+    api.querySupplierIntelligence(active.supplier_id, question)
       .then(setReport)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false))
+      .catch((e) => setQueryError(e.message))
+      .finally(() => setQuerying(false))
   }
 
-  const handleSelectSupplier = async (supplier: RankedSupplier) => {
-    if (!selectedId) return
-    setSelectedSupplier(supplier)
-    setCreatedPO(null)
-    setPoError(null)
+  const createOrder = async () => {
+    if (!selectedId || !active || !selectedComp) return
     setCreating(true)
+    setPoError(null)
     try {
-      // Look up quotation for this supplier-component pair
-      const quot = await api.getQuotationForSupplier(selectedId, supplier.supplier_id)
-      // Create PO with default quantity (component's required quantity)
-      const comp = components.find((c) => c.id === selectedId)!
+      const quot = await api.getQuotationForSupplier(selectedId, active.supplier_id)
       const po = await api.createPurchaseOrder({
         component_id: selectedId,
-        supplier_id: supplier.supplier_id,
+        supplier_id: active.supplier_id,
         quotation_id: quot.quotation_id,
-        quantity: comp.quantity_required,
+        quantity: selectedComp.quantity_required,
         unit_price: quot.price,
-        required_inventory_date: comp.required_date,
+        required_inventory_date: selectedComp.required_date,
       })
-      // Auto-approve and place the PO
       await api.updatePOStatus(po.id, 'APPROVED')
       const placed = await api.updatePOStatus(po.id, 'PLACED')
       setCreatedPO(placed)
+      setConfirmingOrder(false)
     } catch (e: any) {
       setPoError(e.message)
     } finally {
@@ -75,113 +118,209 @@ export function SupplierIntelligence() {
     }
   }
 
-  const selectedComp = components.find((c) => c.id === selectedId)
+  const picker = (
+    <SelectField
+      label="Component"
+      value={selectedId}
+      onChange={setSelectedId}
+      placeholder="Choose a component"
+      options={components.map((c) => ({ value: c.id, label: c.component_name }))}
+    />
+  )
 
   return (
     <section data-testid="supplier-intelligence-section">
-      <h2>Supplier Intelligence</h2>
+      <PageHeader
+        title="Supplier Intelligence"
+        description="Suppliers ranked for a component, with a score breakdown and an AI read on each one."
+        actions={components.length > 0 ? picker : undefined}
+      />
 
-      <div className="controls">
-        <label>
-          Select Component:
-          <select
-            value={selectedId ?? ''}
-            onChange={(e) => setSelectedId(Number(e.target.value) || null)}
-          >
-            <option value="">-- choose --</option>
-            {components.map((c) => (
-              <option key={c.id} value={c.id}>{c.component_name}</option>
-            ))}
-          </select>
-        </label>
-      </div>
+      {selectedComp && (
+        <OrderAssistant
+          key={selectedComp.id}
+          component={selectedComp}
+          onChooseSupplier={(supplierId) => {
+            if (ranking.some((r) => r.supplier_id === supplierId)) selectSupplier(supplierId)
+          }}
+        />
+      )}
 
-      {loading && <LoadingSpinner />}
       {error && <ErrorMessage message={error} />}
+      {loading && <LoadingSpinner label="Ranking suppliers..." />}
 
-      {!loading && ranking.length > 0 && (
-        <>
-          <h3>Supplier Rankings — {selectedComp?.component_name}</h3>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Rank</th>
-                <th>Supplier</th>
-                <th>Final Score</th>
-                {Object.keys(ranking[0].normalized_scores).map((key) => (
-                  <th key={key}>{key}</th>
-                ))}
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ranking.map((r) => (
-                <tr
-                  key={r.supplier_id}
-                  className={selectedSupplier?.supplier_id === r.supplier_id ? 'row-selected' : ''}
-                >
-                  <td>{r.rank}</td>
-                  <td>{r.supplier_name}</td>
-                  <td>{r.final_score.toFixed(2)}</td>
-                  {Object.values(r.normalized_scores).map((v, i) => (
-                    <td key={i}>{v.toFixed(2)}</td>
-                  ))}
-                  <td>
-                    <button
-                      className="btn btn-primary btn-sm"
-                      onClick={() => handleSelectSupplier(r)}
-                      disabled={creating}
-                    >
-                      {creating && selectedSupplier?.supplier_id === r.supplier_id
-                        ? 'Creating...'
-                        : createdPO?.supplier_id === r.supplier_id
-                          ? 'Selected'
-                          : 'Select & Order'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {createdPO && (
-            <div className="po-created-banner">
-              <strong>Purchase Order Created!</strong>{' '}
-              {createdPO.po_number} — ${createdPO.total_value.toFixed(2)} — Status: {createdPO.status}
-            </div>
-          )}
-          {poError && <ErrorMessage message={poError} />}
-
-          <div className="rag-query">
-            <h3>RAG Intelligence Query</h3>
-            <div className="query-controls">
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ask about this supplier..."
-              />
-              <button onClick={handleQuery} disabled={!query.trim()}>
-                Query
-              </button>
-            </div>
-            {report && (
-              <div className="intelligence-report">
-                <h4>Report for {report.supplier_name}</h4>
-                <pre>{report.report}</pre>
-                {report.sources.length > 0 && (
-                  <div>
-                    <strong>Sources:</strong> {report.sources.length} document chunks
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </>
+      {!loading && !error && components.length === 0 && (
+        <Card>
+          <EmptyState
+            title="No components to rank suppliers for"
+            description="Import your bill of materials on the Components page first."
+          />
+        </Card>
       )}
 
       {!loading && selectedId && ranking.length === 0 && !error && (
-        <p className="empty-state">No rankings available for this component.</p>
+        <Card>
+          <EmptyState
+            title="No rankings for this component yet"
+            description="Suppliers appear here once they have been discovered, quoted and scored."
+          />
+        </Card>
+      )}
+
+      {!loading && ranking.length > 0 && active && (
+        <div className="split">
+          <Card
+            title="Ranked suppliers"
+            subtitle={`${ranking.length} scored for ${selectedComp?.component_name ?? 'this component'}`}
+            flush
+            className="split-side"
+          >
+            <ol className="rank-list">
+              {ranking.map((r) => (
+                <li key={r.supplier_id}>
+                  <button
+                    className={`rank-item ${r.supplier_id === active.supplier_id ? 'active' : ''}`}
+                    onClick={() => selectSupplier(r.supplier_id)}
+                    aria-pressed={r.supplier_id === active.supplier_id}
+                  >
+                    <span className={`rank-num ${r.rank === 1 ? 'top' : ''}`}>{r.rank}</span>
+                    <span className="rank-main">
+                      <span className="rank-name">{r.supplier_name}</span>
+                      <ScoreBar value={r.final_score} />
+                    </span>
+                    <span className="rank-score">{r.final_score.toFixed(1)}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </Card>
+
+          <div className="split-main">
+            <Card
+              title={active.supplier_name}
+              subtitle={
+                <>
+                  Rank {active.rank} of {ranking.length}
+                  {active.rank === 1 && <> · <Badge tone="success">Top pick</Badge></>}
+                </>
+              }
+              actions={
+                <div className="score-pill">
+                  <span className="score-pill-value">{active.final_score.toFixed(1)}</span>
+                  <span className="score-pill-label">/ 100</span>
+                </div>
+              }
+            >
+              <div className="metric-list">
+                {Object.entries(active.normalized_scores)
+                  .sort(([, a], [, b]) => b - a)
+                  .map(([key, value]) => (
+                    <div className="metric-row" key={key}>
+                      <span className="metric-name">{metricLabel(key)}</span>
+                      <ScoreBar value={value} />
+                      <span className={`metric-num tone-${scoreTone(value)}`}>{value.toFixed(1)}</span>
+                    </div>
+                  ))}
+              </div>
+
+              <div className="order-box">
+                {createdPO ? (
+                  <div className="callout callout-success" role="status">
+                    <span className="callout-icon"><CheckIcon /></span>
+                    <p className="callout-text">
+                      <strong>{createdPO.po_number}</strong> placed with {active.supplier_name} for{' '}
+                      {formatNumber(createdPO.quantity)} units, {formatMoney(createdPO.total_value, createdPO.currency)}.
+                      Track it under Purchase Orders.
+                    </p>
+                  </div>
+                ) : confirmingOrder ? (
+                  <div className="confirm-box">
+                    <p>
+                      Place an order with <strong>{active.supplier_name}</strong> for{' '}
+                      <strong>
+                        {formatNumber(selectedComp?.quantity_required ?? 0)} {selectedComp?.unit}
+                      </strong>{' '}
+                      of {selectedComp?.component_name} at their quoted price? The order is approved
+                      and placed straight away.
+                    </p>
+                    <div className="btn-row">
+                      <button className="btn btn-primary" onClick={createOrder} disabled={creating}>
+                        {creating ? 'Placing order...' : 'Confirm order'}
+                      </button>
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => setConfirmingOrder(false)}
+                        disabled={creating}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button className="btn btn-primary" onClick={() => setConfirmingOrder(true)}>
+                    Order from {active.supplier_name}
+                  </button>
+                )}
+                {poError && <ErrorMessage message={poError} />}
+              </div>
+            </Card>
+
+            <Card
+              title={<span className="title-with-icon"><SparkIcon /> Ask about {active.supplier_name}</span>}
+              subtitle="Combines their scores with supplier documents and web results when available."
+            >
+              <form
+                className="ask-form"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  runQuery(query)
+                }}
+              >
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={`Ask about ${active.supplier_name}...`}
+                  aria-label={`Question about ${active.supplier_name}`}
+                />
+                <button type="submit" className="btn btn-primary" disabled={!query.trim() || querying}>
+                  {querying ? 'Analysing...' : 'Ask'}
+                </button>
+              </form>
+              <div className="chips">
+                {SUGGESTED_QUESTIONS.map((q) => (
+                  <button key={q} className="chip" onClick={() => runQuery(q)} disabled={querying}>
+                    {q}
+                  </button>
+                ))}
+              </div>
+
+              {querying && <LoadingSpinner label="Building report..." />}
+              {queryError && <ErrorMessage message={queryError} />}
+
+              {report && !querying && (
+                <div className="report-wrap">
+                  {report.notices && report.notices.length > 0 && (
+                    <div className="callout callout-warning" role="status">
+                      <span className="callout-icon"><AlertIcon /></span>
+                      <div className="callout-text">
+                        {report.notices.map((n) => (
+                          <p key={n}>{n}</p>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <ReportView text={report.report} />
+                  {report.sources.length > 0 && (
+                    <p className="report-sources">
+                      Based on {report.sources.length} source{report.sources.length === 1 ? '' : 's'}.
+                    </p>
+                  )}
+                </div>
+              )}
+            </Card>
+          </div>
+        </div>
       )}
     </section>
   )

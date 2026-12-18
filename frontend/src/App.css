@@ -641,6 +641,49 @@
 .kv-grid dt { font-size: 12px; color: var(--text-muted); }
 .kv-grid dd { margin: 2px 0 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
+/* ---------- Order Assistant ---------- */
+.assistant { border-color: var(--accent); }
+.assistant-body { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.assistant-body > p { color: var(--text); max-width: 75ch; }
+.stepper { list-style: none; margin: 0 0 16px; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.stepper li {
+  display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px;
+  background: var(--surface-2); color: var(--text-muted); font-size: 13px; font-weight: 550;
+}
+.stepper-dot {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--surface); color: var(--text-muted); font-size: 12px; font-weight: 650;
+}
+.stepper li.current { background: var(--accent-soft); color: var(--accent); }
+.stepper li.current .stepper-dot { background: var(--accent); color: var(--accent-text); }
+.stepper li.done { color: var(--success); }
+.stepper li.done .stepper-dot { background: var(--success-soft); color: var(--success); }
+
+.agent-run { width: 100%; margin-bottom: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.agent-run summary { padding: 8px 12px; cursor: pointer; font-size: 13px; font-weight: 550; color: var(--text-muted); }
+.agent-steps { list-style: none; margin: 0; padding: 0 12px 10px; display: flex; flex-direction: column; gap: 6px; }
+.agent-steps li { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 10px; font-size: 13px; padding-left: 10px; border-left: 3px solid var(--success); }
+.agent-steps li.bad { border-color: var(--danger); }
+.agent-step-name { font-weight: 600; color: var(--text); }
+.agent-step-text { color: var(--text-muted); }
+
+.rec-list { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.rec-list li { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.rec-list li.top { border-color: var(--accent); background: var(--accent-soft); }
+.rec-head { display: flex; align-items: center; gap: 10px; }
+.rec-name { font-weight: 650; color: var(--text); }
+.rec-score { margin-left: auto; font-weight: 650; font-variant-numeric: tabular-nums; }
+.rec-why { margin: 6px 0 8px 36px; color: var(--text-muted); font-size: 13px; }
+.rec-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-left: 36px; flex-wrap: wrap; }
+.rec-flags { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.email-preview { width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
+.email-head { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 10px 14px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 13px; }
+.email-head .badge { margin-left: auto; }
+.email-body { margin: 0; padding: 14px; white-space: pre-wrap; font-family: var(--font); font-size: 14px; line-height: 1.55; color: var(--text); }
+.email-body.doc { border-top: 1px dashed var(--border-strong); font-family: var(--mono); font-size: 12.5px; max-height: 320px; overflow: auto; }
+.email-attachment { padding: 0 14px 10px; }
+
 /* ---------- Deliveries ---------- */
 .sync-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--text-muted); }
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-subtle); }

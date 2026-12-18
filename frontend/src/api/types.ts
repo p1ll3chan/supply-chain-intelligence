@@ -52,6 +52,8 @@ export interface PurchaseOrder {
   status: POStatus
   created_at: string
   updated_at: string | null
+  /** Currency of the supplier's quotation */
+  currency?: string
 }
 
 export interface PredictionResponse {
@@ -225,4 +227,66 @@ export interface ShipmentInput {
   destination_name?: string
   destination_latitude?: number
   destination_longitude?: number
+}
+
+// ---- Order Assistant (agent, paperwork, messages) ---------------------------
+export interface BuyerProfile {
+  id: number
+  name: string
+  company_name: string | null
+  delivery_city: string | null
+  delivery_address: string | null
+  delivery_latitude: number | null
+  delivery_longitude: number | null
+}
+
+export interface AgentStep {
+  tool: string
+  arguments: Record<string, unknown>
+  ok: boolean
+  result: Record<string, any>
+}
+
+export interface AgentRun {
+  id: number
+  goal: string
+  mode: 'llm' | 'playbook'
+  status: 'running' | 'completed' | 'failed'
+  context: Record<string, unknown> | null
+  steps: AgentStep[]
+  summary: string | null
+  created_at: string
+  finished_at: string | null
+}
+
+export interface Recommendation {
+  rank: number
+  supplier_id: number
+  supplier_name: string
+  final_score: number
+  explanation: string
+  risk_flags: string[]
+  has_quotation: boolean
+}
+
+export interface SupplierMessage {
+  id: number
+  supplier_id: number
+  direction: string
+  channel: string
+  status: 'DRAFT' | 'APPROVED' | 'SENT' | 'RECEIVED' | 'FAILED'
+  subject: string | null
+  body: string
+  purchase_order_id: number | null
+  document_id: number | null
+  created_at: string
+  sent_at: string | null
+}
+
+export interface ProcurementDocument {
+  id: number
+  doc_type: string
+  status: string
+  title: string
+  content: string
 }

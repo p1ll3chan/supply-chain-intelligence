@@ -31,6 +31,7 @@ beforeEach(() => {
   mockGetInventoryRisk.mockResolvedValue({
     purchase_order_id: 1, po_number: 'PO-000001', component_id: 1, component_name: 'MCU-X1', projected_stock_at_arrival: 500, available_stock: 800, days_until_stockout: 40, days_until_arrival: 15, stockout_risk: false, safety_stock_violation: false, production_units_at_risk: 0, is_critical: false, risk_summary: 'LOW: Inventory sufficient.', inventory_profile: { current_stock: 1000, reserved_stock: 200, safety_stock: 100, daily_consumption: 20 },
   })
+  vi.mocked(client.api.getBuyers).mockResolvedValue([])
   mockGetSupplierRanking.mockResolvedValue([
     { rank: 1, supplier_id: 1, supplier_name: 'Acme Corp', final_score: 8.5, normalized_scores: { price: 9.0, quality: 8.0 } },
   ])

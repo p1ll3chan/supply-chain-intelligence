@@ -166,6 +166,8 @@ export function formatNumber(value: number): string {
   return value.toLocaleString()
 }
 
-export function formatMoney(value: number): string {
-  return value.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+export function formatMoney(value: number, currency = 'USD'): string {
+  // INR in Indian digit grouping (e.g. ₹6,90,000), everything else in the viewer's locale
+  const locale = currency === 'INR' ? 'en-IN' : undefined
+  return value.toLocaleString(locale, { style: 'currency', currency, maximumFractionDigits: 0 })
 }

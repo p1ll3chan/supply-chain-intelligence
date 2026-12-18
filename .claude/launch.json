@@ -4,13 +4,28 @@
     {
       "name": "backend",
       "runtimeExecutable": "bash",
-      "runtimeArgs": ["-c", "cd backend && ./venv/bin/uvicorn app.main:app --reload --host :: --port 8000"],
+      "runtimeArgs": [
+        "-c",
+        "cd backend && ./venv/bin/uvicorn app.main:app --reload --host :: --port 8000"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "backend-demo",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && DATABASE_URL=sqlite:///./demo.db OPENAI_API_KEY= TAVILY_API_KEY= ./venv/bin/uvicorn app.main:app --reload --host :: --port 8000"
+      ],
       "port": 8000
     },
     {
       "name": "frontend",
       "runtimeExecutable": "bash",
-      "runtimeArgs": ["-c", "cd frontend && npm run dev"],
+      "runtimeArgs": [
+        "-c",
+        "cd frontend && npm run dev"
+      ],
       "port": 3000
     }
   ]

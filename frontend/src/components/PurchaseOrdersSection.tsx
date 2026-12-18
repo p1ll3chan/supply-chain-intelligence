@@ -72,9 +72,17 @@ export function PurchaseOrdersSection() {
   if (error) return <section data-testid="purchase-orders-section">{header}<ErrorMessage message={error} onRetry={load} /></section>
 
   const open = orders.filter((o) => OPEN.includes(o.status))
-  const committed = orders
+  // Totals per currency: rupees and dollars are never added together
+  const committedByCurrency = orders
     .filter((o) => o.status !== 'CANCELLED')
-    .reduce((sum, o) => sum + o.total_value, 0)
+    .reduce<Record<string, number>>((acc, o) => {
+      const cur = o.currency ?? 'USD'
+      acc[cur] = (acc[cur] ?? 0) + o.total_value
+      return acc
+    }, {})
+  const committed = Object.entries(committedByCurrency)
+    .map(([cur, total]) => formatMoney(total, cur))
+    .join(' + ') || formatMoney(0)
   const delivered = orders.filter((o) => o.status === 'DELIVERED').length
 
   return (
@@ -94,7 +102,7 @@ export function PurchaseOrdersSection() {
             <Stat label="Total orders" value={orders.length} />
             <Stat label="Open" value={open.length} hint="Draft, approved, placed or in progress" />
             <Stat label="Delivered" value={delivered} tone={delivered > 0 ? 'success' : undefined} />
-            <Stat label="Committed value" value={formatMoney(committed)} hint="Excludes cancelled orders" />
+            <Stat label="Committed value" value={committed} hint="Excludes cancelled orders" />
           </div>
 
           <Card title="All orders" flush>
@@ -123,7 +131,7 @@ export function PurchaseOrdersSection() {
                         </td>
                         <td className="cell-muted">Supplier #{po.supplier_id}</td>
                         <td className="num">{formatNumber(po.quantity)}</td>
-                        <td className="num">{formatMoney(po.total_value)}</td>
+                        <td className="num">{formatMoney(po.total_value, po.currency)}</td>
                         <td>
                           <Badge tone={STATUS_TONES[po.status] ?? 'neutral'}>{statusLabel(po.status)}</Badge>
                         </td>

@@ -34,6 +34,14 @@ class ToolCallingLLM(ABC):
         """Return {"content": str|None, "tool_calls": [{"id", "name", "arguments": dict}]}"""
 
 
+class LLMUnavailable(Exception):
+    """The model could not be called at all (as opposed to a tool failing)."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
 class OpenAIToolCallingLLM(ToolCallingLLM):
     def __init__(self):
         settings = get_settings()
@@ -71,7 +79,21 @@ class ProcurementAgent:
         self.db.commit()
         self.db.refresh(run)
         try:
-            summary = self._run_llm(run, goal, context) if self.llm else self._run_playbook(run, goal, context)
+            if self.llm:
+                try:
+                    summary = self._run_llm(run, goal, context)
+                except LLMUnavailable as e:
+                    if run.steps:
+                        raise  # it already acted; re-running a playbook could repeat those actions
+                    # The model could not be reached (no credits, rate limit, outage): do the job with the
+                    # built-in playbook instead of failing, and say so in the run
+                    run.mode = "playbook"
+                    run.steps = [{"tool": "fallback", "arguments": {}, "ok": True,
+                                  "result": {"note": f"AI model unavailable ({e.reason}); used the built-in playbook."}}]
+                    self.db.commit()
+                    summary = self._run_playbook(run, goal, context)
+            else:
+                summary = self._run_playbook(run, goal, context)
             run.status, run.summary = "completed", summary
         except Exception as exc:
             self.db.rollback()
@@ -101,7 +123,11 @@ class ProcurementAgent:
             {"role": "user", "content": f"Goal: {goal}\nContext (ids): {json.dumps(context)}"},
         ]
         for _ in range(self.max_steps):
-            out = self.llm.step(messages, TOOL_SCHEMAS)
+            try:
+                out = self.llm.step(messages, TOOL_SCHEMAS)
+            except Exception as e:
+                from app.services.rag import _describe_failure
+                raise LLMUnavailable(_describe_failure(e)) from e
             if not out["tool_calls"]:
                 return out["content"] or "Done."
             messages.append({"role": "assistant", "content": out["content"], "tool_calls": [
@@ -177,14 +203,29 @@ class ProcurementAgent:
         if not docs:
             raise ValueError("No documents could be drafted; check the ids in the context.")
         ids = ", ".join(f"{d['title']} (#{d['document_id']})" for d in docs)
+        po = self.db.get(PurchaseOrder, ctx["purchase_order_id"]) if "purchase_order_id" in ctx else None
+        if po is not None and [d["doc_type"] for d in docs] == ["PURCHASE_ORDER"]:
+            # Only the purchase order: an order email, not an agreement review
+            component = po.component
+            subject = f"Purchase order {po.po_number}"
+            body = (f"Dear Sir/Madam,\n\nPlease find attached purchase order {po.po_number} for "
+                    f"{po.quantity:g} {component.unit if component else 'units'} of "
+                    f"{component.component_name if component else 'the quoted item'}, as per your quotation.\n\n"
+                    f"Required at our site by {po.required_inventory_date:%d %b %Y}.\n"
+                    "Kindly confirm acceptance and your dispatch date by return email.\n\n"
+                    "Regards,\nProcurement Team")
+            next_step = "Review the order, then approve the email to send it to the supplier."
+        else:
+            subject = "Agreement documents for your review"
+            body = ("Dear Sir/Madam,\n\nPlease find attached the following documents for your review: "
+                    + ", ".join(d["title"] for d in docs)
+                    + ".\nKindly share comments or a signed copy within 5 working days.\n\nRegards,\nProcurement Team")
+            next_step = "Have legal review them, then approve the email to send."
         self._tool(run, "draft_message", {
-            "supplier_id": ctx["supplier_id"], "subject": "Agreement documents for your review",
-            "body": ("Dear Sir/Madam,\n\nPlease find attached the following documents for your review: "
-                     + ", ".join(d["title"] for d in docs)
-                     + ".\nKindly share comments or a signed copy within 5 working days.\n\nRegards,\nProcurement Team"),
+            "supplier_id": ctx["supplier_id"], "subject": subject, "body": body,
             "document_id": docs[0]["document_id"], **({"purchase_order_id": ctx["purchase_order_id"]}
                                                        if "purchase_order_id" in ctx else {})})
-        return f"Drafted {ids} and a cover email. Have legal review them, then approve the email to send."
+        return f"Drafted {ids} and a cover email. {next_step}"
 
     def _play_disruption(self, run, ctx) -> str:
         self._need(ctx, "purchase_order_id")

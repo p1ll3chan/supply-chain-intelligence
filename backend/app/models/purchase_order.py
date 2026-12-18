@@ -36,5 +36,10 @@ class PurchaseOrder(Base):
     component = relationship("Component", back_populates="purchase_orders")
     supplier = relationship("Supplier", back_populates="purchase_orders")
     quotation = relationship("SupplierQuotation", back_populates="purchase_orders")
+
+    @property
+    def currency(self) -> str:
+        """Prices on a PO are in the currency the supplier quoted."""
+        return (self.quotation.currency if self.quotation is not None else None) or "USD"
     events = relationship("SupplyChainEvent", back_populates="purchase_order")
     prediction_history = relationship("PredictionHistory", back_populates="purchase_order")

@@ -4,6 +4,7 @@ import type { Component, RankedSupplier, IntelligenceReport, PurchaseOrder } fro
 import { LoadingSpinner } from './LoadingSpinner'
 import { ErrorMessage } from './ErrorMessage'
 import { ReportView } from './ReportView'
+import { OrderAssistant } from './OrderAssistant'
 import {
   Badge,
   Card,
@@ -135,6 +136,16 @@ export function SupplierIntelligence() {
         actions={components.length > 0 ? picker : undefined}
       />
 
+      {selectedComp && (
+        <OrderAssistant
+          key={selectedComp.id}
+          component={selectedComp}
+          onChooseSupplier={(supplierId) => {
+            if (ranking.some((r) => r.supplier_id === supplierId)) selectSupplier(supplierId)
+          }}
+        />
+      )}
+
       {error && <ErrorMessage message={error} />}
       {loading && <LoadingSpinner label="Ranking suppliers..." />}
 
@@ -218,7 +229,7 @@ export function SupplierIntelligence() {
                     <span className="callout-icon"><CheckIcon /></span>
                     <p className="callout-text">
                       <strong>{createdPO.po_number}</strong> placed with {active.supplier_name} for{' '}
-                      {formatNumber(createdPO.quantity)} units, {formatMoney(createdPO.total_value)}.
+                      {formatNumber(createdPO.quantity)} units, {formatMoney(createdPO.total_value, createdPO.currency)}.
                       Track it under Purchase Orders.
                     </p>
                   </div>

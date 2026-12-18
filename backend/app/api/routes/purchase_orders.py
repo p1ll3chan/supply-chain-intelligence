@@ -111,6 +111,7 @@ def get_quotation_for_supplier(component_id: int, supplier_id: int, db: Session 
     return {
         "quotation_id": quotation.id,
         "price": quotation.price,
+        "currency": quotation.currency,
         "lead_time_days": quotation.lead_time_days,
         "quality_score": quotation.quality_score,
         "moq": quotation.moq,

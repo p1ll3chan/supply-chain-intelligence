@@ -14,6 +14,10 @@ import type {
   FleetDriver,
   ShipmentInput,
   TrackingSummary,
+  AgentRun,
+  BuyerProfile,
+  ProcurementDocument,
+  SupplierMessage,
 } from './types'
 
 const BASE = '/api/v1'
@@ -77,7 +81,7 @@ export const api = {
     body: JSON.stringify(data),
   }),
   getQuotationForSupplier: (componentId: number, supplierId: number) =>
-    request<{ quotation_id: number; price: number; lead_time_days: number; quality_score: number; moq: number }>(
+    request<{ quotation_id: number; price: number; currency: string; lead_time_days: number; quality_score: number; moq: number }>(
       `/purchase-orders/quotations/by-supplier/${componentId}/${supplierId}`
     ),
   updatePOStatus: (poId: number, status: string) =>
@@ -134,4 +138,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ reason, outcome }),
     }),
+
+  // Order Assistant: agent runs, drafted paperwork and supplier messages
+  getBuyers: () => request<BuyerProfile[]>('/buyers'),
+  runAgent: (goal: string, context: Record<string, number | string | undefined>) =>
+    request<AgentRun>('/agent/runs', { method: 'POST', body: JSON.stringify({ goal, context }) }),
+  getMessagesForPo: (poId: number) => request<SupplierMessage[]>(`/messages?purchase_order_id=${poId}`),
+  getDocument: (docId: number) => request<ProcurementDocument>(`/paperwork/${docId}`),
+  approveMessage: (messageId: number) =>
+    request<SupplierMessage>(`/messages/${messageId}/approve`, { method: 'POST', body: JSON.stringify({}) }),
+  sendMessage: (messageId: number) =>
+    request<SupplierMessage>(`/messages/${messageId}/send`, { method: 'POST' }),
 }

@@ -45,6 +45,9 @@ class Shipment(Base):
     external_provider = Column(String, nullable=True)
     external_order_id = Column(String, nullable=True, index=True)
     external_status = Column(String, nullable=True)
+    external_driver_id = Column(String, nullable=True)
+    external_driver_name = Column(String, nullable=True)
+    external_synced_at = Column(DateTime(timezone=True), nullable=True)
 
     pings = relationship("LocationPing", back_populates="shipment",
                          order_by="LocationPing.recorded_at", cascade="all, delete-orphan")

@@ -277,3 +277,160 @@ class TestSync:
     def test_sync_requires_a_linked_order(self, client, db, world, fake_fleetbase):
         po = placed_po_with_shipment(client, db, world)
         assert client.post(f"/api/v1/purchase-orders/{po.id}/fleetbase-sync").status_code == 400
+
+
+# ---------------------------------------------------------------- one-platform features
+DRIVER = {"id": "driver_1", "name": "Ravi K", "online": True,
+          "location": {"type": "Point", "coordinates": [77.70, 13.19]}}
+
+
+def fb_order(status, location=None, driver=True, order_id="order_abc"):
+    assigned = None
+    if driver:
+        assigned = {**DRIVER, "location": location or DRIVER["location"]}
+    return {"id": order_id, "status": status, "driver_assigned": assigned}
+
+
+class TestPollingIsIdempotent:
+    def test_repeated_sync_of_same_status_records_one_dispatch(self, client, db, world, fake_fleetbase):
+        _, responses = fake_fleetbase
+        po = placed_po_with_shipment(client, db, world)
+        link_order(db, po)
+        responses[("GET", "/v1/orders/order_abc")] = (200, fb_order("dispatched"))
+
+        for _ in range(3):
+            assert client.post(f"/api/v1/purchase-orders/{po.id}/fleetbase-sync").status_code == 200
+
+        assert db.query(SupplyChainEvent).filter_by(purchase_order_id=po.id).count() == 1
+        assert db.query(LocationPing).count() == 1     # driver did not move: no duplicate pings
+
+    def test_movement_adds_pings_and_driver_is_remembered(self, client, db, world, fake_fleetbase):
+        _, responses = fake_fleetbase
+        po = placed_po_with_shipment(client, db, world)
+        link_order(db, po)
+        responses[("GET", "/v1/orders/order_abc")] = (200, fb_order("dispatched"))
+        client.post(f"/api/v1/purchase-orders/{po.id}/fleetbase-sync")
+        responses[("GET", "/v1/orders/order_abc")] = (200, fb_order(
+            "started", {"type": "Point", "coordinates": [77.6, 13.1]}))
+        client.post(f"/api/v1/purchase-orders/{po.id}/fleetbase-sync")
+
+        assert db.query(LocationPing).count() == 2
+        shipment = db.query(Shipment).filter_by(purchase_order_id=po.id).one()
+        assert (shipment.external_driver_id, shipment.external_driver_name) == ("driver_1", "Ravi K")
+        assert shipment.external_synced_at is not None
+
+
+class TestDispatchActions:
+    def test_dispatch_assigns_driver_then_dispatches(self, client, db, world, fake_fleetbase):
+        requests, responses = fake_fleetbase
+        po = placed_po_with_shipment(client, db, world)
+        link_order(db, po)
+        responses[("PUT", "/v1/orders/order_abc")] = (200, fb_order("created"))
+        responses[("POST", "/v1/orders/order_abc/dispatch")] = (200, fb_order("dispatched"))
+
+        r = client.post(f"/api/v1/purchase-orders/{po.id}/fleetbase-dispatch", json={"driver_id": "driver_1"})
+        assert r.status_code == 200, r.text
+        assert [(q.method, q.url.path) for q in requests] == [
+            ("PUT", "/v1/orders/order_abc"), ("POST", "/v1/orders/order_abc/dispatch")]
+        assert json.loads(requests[0].content) == {"driver": "driver_1"}
+        db.expire_all()
+        assert db.get(PurchaseOrder, po.id).status == POStatus.IN_PROGRESS
+
+    def test_dispatch_error_from_fleetbase_is_passed_on(self, client, db, world, fake_fleetbase):
+        _, responses = fake_fleetbase
+        po = placed_po_with_shipment(client, db, world)
+        link_order(db, po)
+        responses[("PUT", "/v1/orders/order_abc")] = (200, fb_order("created", driver=False))
+        responses[("POST", "/v1/orders/order_abc/dispatch")] = (400, {"errors": ["No driver assigned to dispatch!"]})
+        r = client.post(f"/api/v1/purchase-orders/{po.id}/fleetbase-dispatch", json={"driver_id": "driver_x"})
+        assert r.status_code == 502 and "No driver assigned" in r.json()["detail"]
+
+    def test_complete_delivers_the_po(self, client, db, world, fake_fleetbase):
+        _, responses = fake_fleetbase
+        po = placed_po_with_shipment(client, db, world, status=POStatus.IN_PROGRESS)
+        link_order(db, po)
+        responses[("POST", "/v1/orders/order_abc/complete")] = (200, fb_order("completed"))
+        assert client.post(f"/api/v1/purchase-orders/{po.id}/fleetbase-complete").json()["outcome"] == "delivered"
+        db.expire_all()
+        assert db.get(PurchaseOrder, po.id).status == POStatus.DELIVERED
+
+    def test_failed_attempt_records_reason_as_transit_delay(self, client, db, world, fake_fleetbase):
+        requests, responses = fake_fleetbase
+        po = placed_po_with_shipment(client, db, world, status=POStatus.IN_PROGRESS)
+        link_order(db, po)
+        responses[("POST", "/v1/orders/order_abc/fail")] = (200, {"status": "attempted"})
+        responses[("GET", "/v1/orders/order_abc")] = (200, fb_order("started"))
+
+        r = client.post(f"/api/v1/purchase-orders/{po.id}/fleetbase-fail",
+                        json={"reason": "no_access", "outcome": "try_later"})
+        assert r.status_code == 200, r.text
+        assert json.loads(requests[0].content) == {"reason": "no_access", "outcome": "try_later"}
+        event = db.query(SupplyChainEvent).filter_by(purchase_order_id=po.id).one()
+        assert event.event_type == EventType.TRANSIT_DELAY
+        assert event.payload["reason"] == "Delivery attempt failed: Can't get in (try again later today)"
+
+    def test_failed_attempt_rejects_unknown_reason_or_delivering_outcome(self, client, db, world, fake_fleetbase):
+        requests, _ = fake_fleetbase
+        po = placed_po_with_shipment(client, db, world, status=POStatus.IN_PROGRESS)
+        link_order(db, po)
+        bad_reason = client.post(f"/api/v1/purchase-orders/{po.id}/fleetbase-fail", json={"reason": "lazy"})
+        # 'neighbour' counts as delivered in Fleetbase; wrong for a factory delivery, so not offered
+        bad_outcome = client.post(f"/api/v1/purchase-orders/{po.id}/fleetbase-fail",
+                                  json={"reason": "not_home", "outcome": "neighbour"})
+        assert bad_reason.status_code == 400 and bad_outcome.status_code == 400
+        assert requests == []
+
+
+class TestDriversAndFeed:
+    def test_drivers_list_and_create(self, client, fake_fleetbase):
+        requests, responses = fake_fleetbase
+        responses[("GET", "/v1/drivers")] = (200, [DRIVER, {"id": "driver_2", "name": "No GPS", "online": False,
+                                                            "location": {"type": "Point", "coordinates": [0, 0]}}])
+        drivers = client.get("/api/v1/integrations/fleetbase/drivers").json()
+        assert drivers[0]["location"] == {"latitude": 13.19, "longitude": 77.70} and drivers[0]["online"]
+        assert drivers[1]["location"] is None    # (0, 0) means no fix yet
+
+        responses[("POST", "/v1/drivers")] = (200, {"id": "driver_3", "name": "Asha"})
+        r = client.post("/api/v1/integrations/fleetbase/drivers", json={"name": " Asha "})
+        assert r.status_code == 201 and r.json()["id"] == "driver_3"
+        assert json.loads(requests[-1].content) == {"name": "Asha"}
+
+    def test_deliveries_feed_lists_shipments_and_pos_ready_to_ship(self, client, db, world, fleetbase_env):
+        shipped = placed_po_with_shipment(client, db, world)
+        link_order(db, shipped)
+        waiting = make_po(db, world["far"], world["component"], world["q_far"], status=POStatus.PLACED)
+
+        body = client.get("/api/v1/deliveries").json()
+        assert [d["po_number"] for d in body["deliveries"]] == [shipped.po_number]
+        d = body["deliveries"][0]
+        assert d["fleetbase_order_id"] == "order_abc" and d["tracking"]["destination"]["latitude"] == BENGALURU[0]
+        assert [p["po_number"] for p in body["ready_to_ship"]] == [waiting.po_number]
+
+
+class TestAutosync:
+    def test_sync_once_polls_open_deliveries_and_survives_one_failure(self, client, db, world, fake_fleetbase,
+                                                                      monkeypatch):
+        import app.services.fleetbase_autosync as autosync
+        from tests.conftest import TestingSessionLocal
+        _, responses = fake_fleetbase
+        monkeypatch.setattr(autosync, "SessionLocal", TestingSessionLocal)
+        monkeypatch.setattr(autosync.fleetbase, "get_client", fleetbase_routes.fleetbase.get_client)
+
+        ok = placed_po_with_shipment(client, db, world)
+        link_order(db, ok, "order_ok")
+        broken = make_po(db, world["far"], world["component"], world["q_far"], status=POStatus.PLACED)
+        client.post(f"/api/v1/purchase-orders/{broken.id}/shipment", json={
+            "origin_latitude": 21.17, "origin_longitude": 72.83,
+            "destination_latitude": BENGALURU[0], "destination_longitude": BENGALURU[1]})
+        link_order(db, broken, "order_missing")   # Fleetbase will 404 this one
+        responses[("GET", "/v1/orders/order_ok")] = (200, fb_order("dispatched", order_id="order_ok"))
+
+        result = autosync.sync_once()
+        assert result["synced"] == 1 and result["errors"] == 1 and "order_missing" not in str(result)
+        db.expire_all()
+        assert db.get(PurchaseOrder, ok.id).status == POStatus.IN_PROGRESS
+
+    def test_sync_once_does_nothing_when_not_configured(self, monkeypatch):
+        import app.services.fleetbase_autosync as autosync
+        monkeypatch.setattr(get_settings(), "FLEETBASE_API_URL", "")
+        assert autosync.sync_once()["skipped"] == "not configured"

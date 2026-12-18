@@ -4,15 +4,17 @@ import { SupplierIntelligence } from './components/SupplierIntelligence'
 import { PurchaseOrdersSection } from './components/PurchaseOrdersSection'
 import { ArrivalPrediction } from './components/ArrivalPrediction'
 import { InventoryRisk } from './components/InventoryRisk'
-import { ChipIcon, LogoMark, OrdersIcon, SuppliersIcon, TruckIcon, WarehouseIcon } from './components/icons'
+import { DeliveriesPage } from './components/DeliveriesPage'
+import { ChipIcon, LogoMark, MapIcon, OrdersIcon, SuppliersIcon, TruckIcon, WarehouseIcon } from './components/icons'
 import './App.css'
 
-type Tab = 'components' | 'suppliers' | 'orders' | 'prediction' | 'risk'
+type Tab = 'components' | 'suppliers' | 'orders' | 'deliveries' | 'prediction' | 'risk'
 
 const TABS: { key: Tab; label: string; icon: ReactNode }[] = [
   { key: 'components', label: 'Components', icon: <ChipIcon /> },
   { key: 'suppliers', label: 'Supplier Intelligence', icon: <SuppliersIcon /> },
   { key: 'orders', label: 'Purchase Orders', icon: <OrdersIcon /> },
+  { key: 'deliveries', label: 'Deliveries', icon: <MapIcon /> },
   { key: 'prediction', label: 'Arrival Prediction', icon: <TruckIcon /> },
   { key: 'risk', label: 'Inventory Risk', icon: <WarehouseIcon /> },
 ]
@@ -74,6 +76,7 @@ function App() {
           {activeTab === 'components' && <ComponentsSection />}
           {activeTab === 'suppliers' && <SupplierIntelligence />}
           {activeTab === 'orders' && <PurchaseOrdersSection />}
+          {activeTab === 'deliveries' && <DeliveriesPage />}
           {activeTab === 'prediction' && <ArrivalPrediction />}
           {activeTab === 'risk' && <InventoryRisk />}
         </div>

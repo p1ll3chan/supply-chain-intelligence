@@ -56,6 +56,13 @@ export const WarehouseIcon = () => (
   </Icon>
 )
 
+export const MapIcon = () => (
+  <Icon>
+    <path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z" />
+    <path d="M9 4v14M15 6v14" />
+  </Icon>
+)
+
 export const UploadIcon = () => (
   <Icon size={16}>
     <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />

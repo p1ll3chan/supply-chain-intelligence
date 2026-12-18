@@ -35,6 +35,26 @@ Each webhook is applied once even if Fleetbase retries it. Events for a PO that 
 closed by hand are recorded and skipped. `POST /purchase-orders/{id}/fleetbase-sync` pulls the
 current state on demand, for when webhooks cannot reach this app.
 
+## Working from this app (Deliveries page)
+
+Day-to-day delivery work happens in this app; Fleetbase runs underneath.
+
+- **Live map** (Leaflet + OpenStreetMap): every delivery's pickup, dropoff, the straight line
+  between them (dashed; it is not the road route), the driver's reported trail and position,
+  progress and ETA against the need-by date. Stalled vehicles show in red.
+- **Ready to ship**: placed POs with no delivery. Pick the pickup and dropoff by typing
+  coordinates or clicking the map, then create the delivery (optionally straight into Fleetbase).
+  The last dropoff is remembered as your warehouse.
+- **Dispatch**: assign a Fleetbase driver and dispatch; mark delivered (asks to confirm); report a
+  failed attempt with Fleetbase's reasons (raises a one-day delay on the forecast).
+- **Drivers**: Fleetbase drivers with online state and last position; add a driver by name.
+- **Auto-sync**: the backend polls open Fleetbase deliveries every `FLEETBASE_SYNC_SECONDS`
+  (default 20; 0 = off). A status counts once when it changes, and an unmoved driver is not
+  stored again, so polling does not inflate events or GPS points.
+
+API: `GET /deliveries`, `GET|POST /integrations/fleetbase/drivers`,
+`POST /purchase-orders/{id}/fleetbase-dispatch|fleetbase-complete|fleetbase-fail`.
+
 ## Setup
 
 1. **Run Fleetbase** (Docker). Its API defaults to port 8000, which this app also uses, so
@@ -56,7 +76,12 @@ current state on demand, for when webhooks cannot reach this app.
    FLEETBASE_API_URL=http://localhost:8100
    FLEETBASE_API_KEY=<flb_live_... key>
    FLEETBASE_WEBHOOK_SECRET=<webhook signing secret>
+   FLEETBASE_CONSOLE_URL=http://localhost:4200   # optional, for "Open Fleetbase" links
+   FLEETBASE_SYNC_SECONDS=20                    # optional, 0 turns polling off
    ```
+
+   Fleetbase only accepts public webhook URLs, so a local install cannot register this app's
+   webhook; auto-sync covers that case.
 
    `GET /api/v1/integrations/fleetbase/status` confirms it is configured.
 

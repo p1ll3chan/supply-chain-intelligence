@@ -8,6 +8,7 @@ from app.core.config import get_settings
 from app.api import api_router
 from app.database.session import Base, engine
 from app.database.schema_sync import add_missing_columns
+from app.services import fleetbase_autosync
 
 # Ensure all models are registered
 import app.models.supply_chain_event  # noqa: F401
@@ -43,6 +44,23 @@ app.include_router(api_router, prefix="/api/v1")
 def on_startup():
     Base.metadata.create_all(bind=engine)
     add_missing_columns(engine, Base.metadata)
+
+
+_background_tasks = []
+
+
+@app.on_event("startup")
+async def start_background_tasks():
+    # Poll active Fleetbase deliveries (no-op unless Fleetbase is configured)
+    task = fleetbase_autosync.start()
+    if task is not None:
+        _background_tasks.append(task)
+
+
+@app.on_event("shutdown")
+async def stop_background_tasks():
+    for task in _background_tasks:
+        task.cancel()
 
 
 @app.get("/", tags=["Root"])

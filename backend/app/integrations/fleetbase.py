@@ -21,6 +21,15 @@ import httpx
 from app.core.config import get_settings
 
 SIGNATURE_HEADER = "X-Fleetbase-Signature"
+
+# Fleetbase's failed-delivery vocabulary (DeliveryAttempts::REASONS / OUTCOMES). Only outcomes
+# that keep the goods with the driver or depot are offered: "neighbour" and "safe_place" count
+# as delivered in Fleetbase, which would be wrong for a factory delivery.
+FAIL_REASONS = {
+    "not_home": "Nobody to receive it", "refused": "Refused", "damaged": "Damaged",
+    "wrong_address": "Wrong address", "no_access": "Can't get in", "unsafe": "Unsafe", "other": "Other",
+}
+FAIL_OUTCOMES = {"try_later": "Try again later today", "depot": "Back to the depot", "reschedule": "Reschedule"}
 SIGNATURE_TOLERANCE_SECONDS = 300
 
 
@@ -44,7 +53,7 @@ class FleetbaseClient:
             transport=transport,
         )
 
-    def _request(self, method: str, path: str, **kwargs) -> Dict[str, Any]:
+    def _request(self, method: str, path: str, **kwargs) -> Any:
         try:
             response = self._http.request(method, path, **kwargs)
         except httpx.HTTPError as e:
@@ -61,6 +70,29 @@ class FleetbaseClient:
 
     def get_order(self, order_id: str) -> Dict[str, Any]:
         return self._request("GET", f"/v1/orders/{order_id}")
+
+    def assign_driver(self, order_id: str, driver_id: str) -> Dict[str, Any]:
+        return self._request("PUT", f"/v1/orders/{order_id}", json={"driver": driver_id})
+
+    def dispatch_order(self, order_id: str) -> Dict[str, Any]:
+        return self._request("POST", f"/v1/orders/{order_id}/dispatch")
+
+    def complete_order(self, order_id: str) -> Dict[str, Any]:
+        return self._request("POST", f"/v1/orders/{order_id}/complete")
+
+    def fail_order(self, order_id: str, reason: str, outcome: str) -> Dict[str, Any]:
+        return self._request("POST", f"/v1/orders/{order_id}/fail", json={"reason": reason, "outcome": outcome})
+
+    def list_drivers(self, limit: int = 100) -> list:
+        body = self._request("GET", "/v1/drivers", params={"limit": limit})
+        # Fleetbase returns a bare list, or {"data": [...]} when paginated
+        return body if isinstance(body, list) else body.get("data") or body.get("drivers") or []
+
+    def create_driver(self, name: str, phone: Optional[str] = None) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {"name": name}
+        if phone:
+            payload["phone"] = phone
+        return self._request("POST", "/v1/drivers", json=payload)
 
     def close(self) -> None:
         self._http.close()

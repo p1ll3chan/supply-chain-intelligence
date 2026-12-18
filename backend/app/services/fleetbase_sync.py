@@ -11,7 +11,7 @@ and inventory risk all run on the real delivery:
     order.dispatched  -> shipment in transit, PO IN_PROGRESS, SHIPMENT_DISPATCHED event
     order.started     -> shipment in transit, PO IN_PROGRESS
     order.completed   -> shipment ARRIVED, PO DELIVERED
-    order.failed      -> TRANSIT_DELAY event (1 day)
+    order.failed / order.delivery_attempt_failed -> TRANSIT_DELAY event (1 day)
     order.canceled    -> recorded for follow-up; nothing is changed automatically
     any event         -> the assigned driver's position, if known, becomes a location ping
 """
@@ -24,8 +24,9 @@ from sqlalchemy.orm import Session
 
 from app.integrations.fleetbase import FleetbaseClient, point_from
 from app.models.purchase_order import POStatus, PurchaseOrder
-from app.models.shipment import IntegrationEventReceipt, Shipment, ShipmentStatus
-from app.models.supply_chain_event import EventType
+from app.models.shipment import IntegrationEventReceipt, LocationPing, Shipment, ShipmentStatus
+from app.models.supply_chain_event import EventType, SupplyChainEvent
+from app.services.geo import haversine_km
 from app.services.purchase_order import update_purchase_order_status
 from app.services.supply_chain_event import create_event
 from app.services.tracking import record_ping
@@ -33,6 +34,9 @@ from app.services.tracking import record_ping
 logger = logging.getLogger(__name__)
 
 PROVIDER = "fleetbase"
+# A driver reported at the same spot (within 20 m) as a ping under 5 minutes old is not a new ping
+REPEAT_POINT_KM = 0.02
+REPEAT_POINT_SECONDS = 300
 
 
 def _place(name: Optional[str], lat: float, lng: float) -> Dict[str, Any]:
@@ -132,8 +136,29 @@ def _driver_point(order: Dict[str, Any]):
     return None
 
 
+def _is_repeat_point(db: Session, shipment: Shipment, lat: float, lng: float, at: datetime) -> bool:
+    """True when the driver has not moved since the last ping a few minutes ago (polling noise).
+    Pings older than that are kept even if unmoved, so stall detection still sees a stopped truck."""
+    last = (db.query(LocationPing).filter(LocationPing.shipment_id == shipment.id)
+            .order_by(LocationPing.recorded_at.desc()).first())
+    if last is None:
+        return False
+    last_at = last.recorded_at if last.recorded_at.tzinfo else last.recorded_at.replace(tzinfo=timezone.utc)
+    return (haversine_km(last.latitude, last.longitude, lat, lng) <= REPEAT_POINT_KM
+            and (at - last_at).total_seconds() < REPEAT_POINT_SECONDS)
+
+
+def _remember_driver(shipment: Shipment, order: Dict[str, Any]) -> None:
+    driver = order.get("driver_assigned")
+    if isinstance(driver, dict) and driver.get("id"):
+        shipment.external_driver_id = driver.get("id")
+        shipment.external_driver_name = driver.get("name")
+    elif "driver_assigned" in order and not driver:
+        shipment.external_driver_id = shipment.external_driver_name = None
+
+
 def apply_order_update(db: Session, shipment: Shipment, event: str, order: Dict[str, Any],
-                       occurred_at: Optional[datetime] = None) -> str:
+                       occurred_at: Optional[datetime] = None, failure_reason: Optional[str] = None) -> str:
     """Apply one Fleetbase order state to our shipment. Returns a short outcome label."""
     occurred_at = occurred_at or datetime.now(timezone.utc)
     po = db.query(PurchaseOrder).filter(PurchaseOrder.id == shipment.purchase_order_id).first()
@@ -141,10 +166,13 @@ def apply_order_update(db: Session, shipment: Shipment, event: str, order: Dict[
 
     if order.get("status"):
         shipment.external_status = order["status"]
+    _remember_driver(shipment, order)
+    shipment.external_synced_at = datetime.now(timezone.utc)
 
     # Position first, so arrival/stall logic sees the latest point
     point = _driver_point(order)
-    if point and shipment.status != ShipmentStatus.ARRIVED and event != "order.completed":
+    if point and shipment.status != ShipmentStatus.ARRIVED and event != "order.completed" \
+            and not _is_repeat_point(db, shipment, point[0], point[1], occurred_at):
         result = record_ping(db, shipment, point[0], point[1], recorded_at=occurred_at, source="fleetbase")
         outcomes.append("ping")
         if result.get("raised_event"):
@@ -159,7 +187,7 @@ def apply_order_update(db: Session, shipment: Shipment, event: str, order: Dict[
         db.commit()
         if po_open:
             _advance_po(db, po, POStatus.IN_PROGRESS)
-            if event == "order.dispatched":
+            if event == "order.dispatched" and not _already_dispatched(db, po.id):
                 create_event(db, po.id, EventType.SHIPMENT_DISPATCHED,
                              {"dispatch_time": occurred_at.isoformat(), "source": PROVIDER}, occurred_at)
                 outcomes.append("dispatched_event")
@@ -174,11 +202,12 @@ def apply_order_update(db: Session, shipment: Shipment, event: str, order: Dict[
             _advance_po(db, po, POStatus.DELIVERED)
         outcomes.append("delivered")
 
-    elif event == "order.failed":
+    elif event in ("order.failed", "order.delivery_attempt_failed"):
         db.commit()
         if po_open:
             create_event(db, po.id, EventType.TRANSIT_DELAY,
-                         {"delay_days": 1, "reason": "Delivery failed in Fleetbase", "source": PROVIDER}, occurred_at)
+                         {"delay_days": 1, "reason": failure_reason or "Delivery attempt failed in Fleetbase",
+                          "source": PROVIDER}, occurred_at)
             outcomes.append("delay_event")
 
     elif event == "order.canceled":
@@ -227,18 +256,90 @@ def handle_webhook(db: Session, payload: Dict[str, Any]) -> Dict[str, Any]:
             "shipment_id": shipment.id, "outcome": outcome}
 
 
-def sync_from_fleetbase(db: Session, po_id: int, client: FleetbaseClient) -> Dict[str, Any]:
-    """Pull the order's current state from Fleetbase (for when webhooks cannot reach us)."""
+STATUS_EVENTS = {"dispatched": "order.dispatched", "started": "order.started", "enroute": "order.started",
+                 "driver_enroute": "order.started", "completed": "order.completed",
+                 "failed": "order.failed", "canceled": "order.canceled"}
+
+
+def _linked_shipment(db: Session, po_id: int) -> Shipment:
     shipment = db.query(Shipment).filter(Shipment.purchase_order_id == po_id).first()
     if not shipment or not shipment.external_order_id:
         raise ValueError("This purchase order has not been sent to Fleetbase.")
-    order = client.get_order(shipment.external_order_id)
+    return shipment
+
+
+def _apply_current_state(db: Session, shipment: Shipment, order: Dict[str, Any],
+                         failure_reason: Optional[str] = None, force_event: Optional[str] = None) -> str:
+    """Apply a freshly read order. Only a status *change* counts as an event, so polling the
+    same 'dispatched' order every few seconds does not record a new dispatch each time."""
+    previous = (shipment.external_status or "").lower()
     status = str(order.get("status") or "").lower()
-    event = {"dispatched": "order.dispatched", "started": "order.started", "enroute": "order.started",
-             "driver_enroute": "order.started", "completed": "order.completed",
-             "failed": "order.failed", "canceled": "order.canceled"}.get(status, "order.updated")
-    outcome = apply_order_update(db, shipment, event, order)
+    event = force_event or (STATUS_EVENTS.get(status, "order.updated") if status != previous else "order.updated")
+    return apply_order_update(db, shipment, event, order, failure_reason=failure_reason)
+
+
+def sync_from_fleetbase(db: Session, po_id: int, client: FleetbaseClient) -> Dict[str, Any]:
+    """Pull the order's current state from Fleetbase (for when webhooks cannot reach us)."""
+    shipment = _linked_shipment(db, po_id)
+    order = client.get_order(shipment.external_order_id)
+    outcome = _apply_current_state(db, shipment, order)
     return {"order_id": shipment.external_order_id, "fleetbase_status": order.get("status"), "outcome": outcome}
+
+
+# ---------------------------------------------------------------- dispatch actions
+
+def dispatch_delivery(db: Session, po_id: int, client: FleetbaseClient, driver_id: str) -> Dict[str, Any]:
+    """Assign a Fleetbase driver and dispatch the delivery."""
+    shipment = _linked_shipment(db, po_id)
+    if shipment.status == ShipmentStatus.ARRIVED:
+        raise ValueError("This delivery has already arrived.")
+    client.assign_driver(shipment.external_order_id, driver_id)
+    order = client.dispatch_order(shipment.external_order_id)
+    if not order.get("driver_assigned"):
+        order = client.get_order(shipment.external_order_id)  # dispatch may not echo the driver
+    outcome = _apply_current_state(db, shipment, order)
+    return {"order_id": shipment.external_order_id, "fleetbase_status": order.get("status"), "outcome": outcome}
+
+
+def complete_delivery(db: Session, po_id: int, client: FleetbaseClient) -> Dict[str, Any]:
+    """Mark the delivery done in Fleetbase; the PO becomes DELIVERED."""
+    shipment = _linked_shipment(db, po_id)
+    order = client.complete_order(shipment.external_order_id)
+    outcome = _apply_current_state(db, shipment, order, force_event="order.completed")
+    return {"order_id": shipment.external_order_id, "fleetbase_status": order.get("status"), "outcome": outcome}
+
+
+def fail_delivery(db: Session, po_id: int, client: FleetbaseClient, reason: str, outcome: str) -> Dict[str, Any]:
+    """Record a failed delivery attempt in Fleetbase and a one-day transit delay here."""
+    from app.integrations.fleetbase import FAIL_OUTCOMES, FAIL_REASONS
+    if reason not in FAIL_REASONS:
+        raise ValueError(f"reason must be one of: {', '.join(FAIL_REASONS)}")
+    if outcome not in FAIL_OUTCOMES:
+        raise ValueError(f"outcome must be one of: {', '.join(FAIL_OUTCOMES)}")
+    shipment = _linked_shipment(db, po_id)
+    client.fail_order(shipment.external_order_id, reason, outcome)
+    order = client.get_order(shipment.external_order_id)
+    label = f"Delivery attempt failed: {FAIL_REASONS[reason]} ({FAIL_OUTCOMES[outcome].lower()})"
+    result = _apply_current_state(db, shipment, order, failure_reason=label,
+                                  force_event="order.delivery_attempt_failed")
+    return {"order_id": shipment.external_order_id, "fleetbase_status": order.get("status"), "outcome": result}
+
+
+def _already_dispatched(db: Session, po_id: int) -> bool:
+    return any((e.payload or {}).get("source") == PROVIDER
+               for e in db.query(SupplyChainEvent).filter(SupplyChainEvent.purchase_order_id == po_id,
+                                                          SupplyChainEvent.event_type == EventType.SHIPMENT_DISPATCHED))
+
+
+def open_fleetbase_po_ids(db: Session) -> list:
+    """POs whose Fleetbase delivery is still worth polling."""
+    rows = (db.query(Shipment.purchase_order_id)
+            .join(PurchaseOrder, PurchaseOrder.id == Shipment.purchase_order_id)
+            .filter(Shipment.external_provider == PROVIDER,
+                    Shipment.status != ShipmentStatus.ARRIVED,
+                    PurchaseOrder.status.notin_([POStatus.DELIVERED, POStatus.CANCELLED]))
+            .all())
+    return [r[0] for r in rows]
 
 
 def _finish_receipt(db: Session, receipt: IntegrationEventReceipt, shipment_id: Optional[int], outcome: str) -> None:

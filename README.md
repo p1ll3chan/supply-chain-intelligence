@@ -1,203 +1,186 @@
 # Supply Chain Intelligence System
 
-A procurement co-pilot for manufacturers in any industry: find and verify Indian suppliers
-(IndiaMART, TradeIndia, GeM, Udyam), rank them from the buyer's own perspective with RAG,
-let an AI agent draft RFQs, agreements and supplier messages, track deliveries live, and get
-ranked recovery options when a delivery is at risk.
+A procurement co-pilot for manufacturers: import your bill of materials, find and rank suppliers
+from your own priorities, let an AI agent place the order and draft the paperwork, then track the
+delivery live on a map, with arrival forecasts and stock-out warnings.
 
-See **[docs/PLATFORM.md](docs/PLATFORM.md)** for the product, data sources, API and roadmap.
+It is built for Indian B2B buying (GST, HSN codes, MSME payment rules, IndiaMART / TradeIndia /
+GeM / Udyam sourcing) but works for any industry.
 
-## System Architecture
+![System architecture](./asset/asset_1.png)
 
-![Framework](./asset/asset_1.png)
+## What you can do
 
-## Setup
+| Page | What it does |
+|------|--------------|
+| **Components** | Import a BOM from Excel; see quantities and need-by dates |
+| **Supplier Intelligence** | Suppliers ranked by weighted scores, a per-metric breakdown, and an **AI report** on any supplier (labelled FACT / INTERPRETATION, with the model that wrote it) |
+| **Order Assistant** (on Supplier Intelligence) | The agent **finds suppliers**, recommends one for your buyer profile with risk flags from documents (e.g. a strike), **places the order**, drafts the **purchase order and email**, and sends only after you approve |
+| **Purchase Orders** | Every order, status and value, in the quote's currency (₹ with Indian grouping) |
+| **Deliveries** | **Live map** of every inbound delivery: pickup, dropoff, driver trail and position, progress and ETA vs need-by date. Set up a delivery by clicking the map, assign a driver, dispatch, mark delivered or report a failed attempt |
+| **Arrival Prediction** | Will it arrive before you need it? ML forecast, forecast history, and a what-if simulation |
+| **Inventory Risk** | Does stock run out before the delivery lands, and how much production is exposed |
 
-### Backend
+Light and dark themes, works down to phone width.
+
+## Quick start
+
+Requires Python 3.12+ and Node 18+.
 
 ```bash
+# Backend (http://localhost:8000, API docs at /docs)
 cd backend
-python -m venv venv
-source venv/bin/activate
+python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-
-# Run server
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-
-# Run tests
-python -m pytest
+cp .env.example .env        # then set DATABASE_URL (below); all keys are optional
+uvicorn app.main:app --reload --port 8000
 ```
 
-### Frontend
-
 ```bash
+# Frontend (http://localhost:3000, proxies /api to the backend)
 cd frontend
 npm install
-
-# Run dev server (proxies /api to backend)
 npm run dev
-
-# Run tests
-npx vitest run
 ```
 
-### Docker
+`.env.example` points `DATABASE_URL` at the Docker Postgres service. For a plain local run, set
+`DATABASE_URL=sqlite:///./dev.db` in `.env`. New columns are added to an existing database
+automatically at startup, so you do not need to delete it after pulling changes. (Columns are only
+ever added; renames or type changes still need a migration.)
+
+Or run everything (Postgres, backend, frontend) with Docker:
 
 ```bash
 docker-compose up --build
 ```
 
-## API Documentation
+### Try it with sample data
 
-All endpoints are prefixed with `/api/v1`. Interactive docs at `http://localhost:8000/docs`.
+A ready-made scenario (a garment maker in Bengaluru buying cotton fabric, two quoted suppliers,
+a delivery stalled on the road) goes into a separate `demo.db`, leaving your data untouched:
 
-### Components
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/components/import` | Import components from Excel (.xlsx/.xls) |
-| `GET` | `/components` | List all components |
-| `GET` | `/components/{id}` | Get component by ID |
+```bash
+cd backend
+DATABASE_URL=sqlite:///./demo.db OPENAI_API_KEY= TAVILY_API_KEY= python scripts/seed_demo.py
+DATABASE_URL=sqlite:///./demo.db uvicorn app.main:app --reload --port 8000
+```
 
-### Supplier Discovery & Scoring
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/components/{id}/discover-suppliers` | Discover suppliers for a component |
-| `GET` | `/components/{id}/suppliers` | List linked suppliers |
-| `POST` | `/components/{id}/score-suppliers` | Score suppliers with custom weights |
-| `GET` | `/components/{id}/supplier-ranking` | Get ranked supplier list |
+In the Claude Code desktop app the same is available as the `backend-demo` launch entry
+(`.claude/launch.json`), which also points the AI at a free model so sample data is all that ever
+reaches it.
 
-### RFQs
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/rfqs` | Create RFQ (DRAFT status) |
-| `POST` | `/rfqs/{id}/send` | Send RFQ via automation adapter |
-| `POST` | `/rfqs/{id}/response` | Submit supplier quotation |
+## Configuration (`backend/.env`)
 
-### Purchase Orders
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/purchase-orders` | Create purchase order |
-| `GET` | `/purchase-orders` | List all POs |
-| `GET` | `/purchase-orders/{id}` | Get PO by ID |
-| `PATCH` | `/purchase-orders/{id}/status` | Update PO status |
+Everything is optional. Without a key, each feature falls back instead of failing: reports become
+a summary built from the supplier's scores, the agent runs a built-in step-by-step playbook, and
+delivery tracking works from pings you post.
 
-**Status transitions:** DRAFT → APPROVED → PLACED → IN_PROGRESS → DELIVERED (or CANCELLED from any active state)
+| Setting | Used for |
+|---------|----------|
+| `OPENROUTER_API_KEY` | All AI: supplier reports, the agent and document search. Needs credit on the OpenRouter account |
+| `OPENROUTER_REPORT_MODEL` | Report model, default `anthropic/claude-haiku-5.5` |
+| `OPENROUTER_AGENT_MODEL` | Agent model, default `anthropic/claude-sonnet-5.5` |
+| `OPENROUTER_EMBEDDING_MODEL` | Embeddings, default `openai/text-embedding-3-small` |
+| `LLM_PROVIDER` | `auto` (OpenRouter when its key is set), `openai`, `anthropic` or `mock` |
+| `TAVILY_API_KEY` | Live web search in supplier reports |
+| `FLEETBASE_API_URL`, `FLEETBASE_API_KEY` | Delivery execution through [Fleetbase](docs/FLEETBASE.md) |
+| `FLEETBASE_SYNC_SECONDS` | Poll active Fleetbase deliveries every N seconds (default 20, 0 = off) |
+| `DATA_GOV_IN_API_KEY` | Udyam / MSME supplier data from data.gov.in |
+| `BUYER_COMPANY_NAME`, `BUYER_JURISDICTION` | Printed on generated paperwork |
 
-### Machine Learning
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/ml/train` | Train models on synthetic data |
-| `GET` | `/ml/purchase-orders/{id}/prediction` | Get arrival prediction |
+After changing the embedding model, re-embed stored documents (vectors from different models
+cannot be compared): `python scripts/reembed_documents.py`.
 
-### Supply Chain Events
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/purchase-orders/{id}/events` | Create event (triggers prediction update) |
-| `GET` | `/purchase-orders/{id}/events` | List events for a PO |
-| `GET` | `/purchase-orders/{id}/prediction-history` | Prediction history |
+## How it works
 
-**Event types:** `PRODUCTION_PROGRESS_UPDATED`, `SUPPLIER_DELAY`, `QUALITY_FAILURE`, `SHIPMENT_DISPATCHED`, `TRANSIT_DELAY`, `WAREHOUSE_DELAY`
+- **Supplier ranking.** Quotes are normalised to 0–100 per metric (price, lead time, quality,
+  MOQ, payment terms, financial stability, capacity, sustainability) and weighted. The Order
+  Assistant's recommendation also weighs the buyer's priorities, required certifications,
+  MSME preference, distance, and risk language found in supplier documents.
+- **AI reports.** Supplier scores, the most relevant document chunks (vector search) and web
+  results are combined into one prompt. If the model or search is unavailable, the report says
+  so in a notice and falls back to a score-based summary that invents nothing.
+- **Agent.** Tool calling over supplier discovery, recommendation, RFQs, paperwork, messaging,
+  tracking and disruption assessment. Everything it produces is a draft; emails are sent only
+  after a person approves them. If the AI model cannot be reached, it falls back to the playbook.
+- **Paperwork.** RFQ letters, NDAs, supply agreements and purchase orders following common Indian
+  practice. GST on a PO comes from the item's HSN code; codes the app has no rate for get no
+  estimate rather than a guessed one.
+- **Delivery tracking.** Location pings (from Fleetbase drivers or any GPS source) give progress,
+  ETA and stall detection; a stall raises a `TRANSIT_DELAY` event that re-runs the arrival
+  forecast. With Fleetbase, dispatch and delivery update the purchase order automatically.
+- **Arrival ML.** Regression for days to arrival and classification for lateness, selected by
+  cross-validation. Risk: LOW < 0.3 ≤ MEDIUM ≤ 0.7 < HIGH delay probability.
 
-### Inventory Risk
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/purchase-orders/{id}/inventory-risk` | Get inventory risk analysis |
+## API
 
-### RAG Intelligence
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/suppliers/documents` | Ingest supplier document |
-| `GET` | `/suppliers/{id}/documents` | List supplier documents |
-| `POST` | `/suppliers/{id}/search` | Vector search across documents |
-| `POST` | `/suppliers/{id}/query` | Full RAG intelligence report |
+All endpoints are under `/api/v1`; full interactive docs at `http://localhost:8000/docs`.
 
-## ML Methodology
+| Area | Endpoints |
+|------|-----------|
+| Components | `POST /components/import`, `GET /components`, `GET /components/{id}` |
+| Suppliers & sourcing | `POST /components/{id}/discover-suppliers`, `GET /components/{id}/suppliers`, `POST /sourcing/import`, `POST /sourcing/components/{id}/discover`, `GET /sourcing/suppliers[/{id}]` |
+| Scoring & recommendations | `POST /components/{id}/score-suppliers`, `GET /components/{id}/supplier-ranking`, `GET /components/{id}/recommendations` |
+| Buyers | `GET\|POST /buyers`, `GET\|PATCH /buyers/{id}` |
+| RFQs | `POST /rfqs`, `POST /rfqs/{id}/send`, `POST /rfqs/{id}/response` |
+| Supplier intelligence (RAG) | `POST /suppliers/documents`, `GET /suppliers/{id}/documents`, `POST /suppliers/{id}/search`, `POST /suppliers/{id}/query` |
+| Purchase orders | `POST\|GET /purchase-orders`, `GET\|DELETE /purchase-orders/{id}`, `PATCH /purchase-orders/{id}/status`, `GET /purchase-orders/quotations/by-supplier/{component_id}/{supplier_id}` |
+| Paperwork & messages | `POST\|GET /paperwork`, `GET /paperwork/{id}`, `PATCH /paperwork/{id}/status`, `GET /messages`, `POST /messages/inbound`, `POST /messages/{id}/approve`, `POST /messages/{id}/send` |
+| Agent | `POST\|GET /agent/runs`, `GET /agent/runs/{id}` |
+| Tracking & disruptions | `POST /purchase-orders/{id}/shipment`, `POST /shipments/{id}/pings`, `GET /purchase-orders/{id}/tracking`, `GET /purchase-orders/{id}/disruption` |
+| Deliveries & Fleetbase | `GET /deliveries`, `GET\|POST /integrations/fleetbase/drivers`, `POST /purchase-orders/{id}/fleetbase-order\|-sync\|-dispatch\|-complete\|-fail`, `POST /integrations/fleetbase/webhook`, `GET /integrations/fleetbase/status` |
+| Arrival & risk | `POST /ml/train`, `GET /ml/purchase-orders/{id}/prediction`, `POST\|GET /purchase-orders/{id}/events`, `GET /purchase-orders/{id}/prediction-history`, `GET /purchase-orders/{id}/inventory-risk` |
 
-### Data
-- All training data is **synthetic** and labeled `"SYNTHETIC DATA"` for transparency
-- Generated with deterministic random seeds for reproducibility
-- Features: order quantity, unit price, lead time, supplier reliability, quality score, category encoding
-
-### Models
-- **Regression:** Predicts `days_until_arrival` (RandomForest, Ridge, Lasso, ElasticNet — best selected by CV)
-- **Classification:** Predicts `is_late` probability (RandomForest, LogisticRegression, GradientBoosting — best selected by CV)
-- Models saved as `.pkl` files in `app/ml/saved_models/`
-
-### Feature Engineering
-- Numerical: quantity, price, lead time, reliability scores
-- Categorical: component category one-hot encoded
-- Temporal: order date features, required date gap
-
-### Risk Level
-- **LOW:** delay probability < 0.3
-- **MEDIUM:** delay probability 0.3–0.7
-- **HIGH:** delay probability > 0.7
-
-## RAG Methodology
-
-### Document Processing
-1. Documents ingested with source type (news/review/pdf/feedback/other)
-2. Text chunked into 500-character segments with 50-character overlap
-3. Embeddings generated via `MockEmbeddingProvider` (deterministic MD5-based 8-dim vectors)
-
-### Retrieval
-- Cosine similarity search across document chunks
-- Optional supplier filtering
-- Configurable top-k (default 5)
-
-### Generation
-- Retrieved chunks combined with supplier quantitative data
-- Prompt constructed for LLM with context
-- `MockLLMProvider` returns structured report for testing
-- Sources returned with each report
+**PO status flow:** DRAFT → APPROVED → PLACED → IN_PROGRESS → DELIVERED, or CANCELLED from any
+active state. Only DRAFT or CANCELLED orders can be deleted.
 
 ## Testing
 
-### Test Counts
-| Suite | Tests | Status |
-|-------|-------|--------|
-| Components | 6 | All pass |
-| Suppliers | 5 | All pass |
-| RFQs | 10 | All pass |
-| Quotations | 16 | All pass |
-| Scoring | 10 | All pass |
-| RAG | 16 | All pass |
-| Purchase Orders | 13 | All pass |
-| ML | 17 | All pass |
-| Supply Chain Events | 19 | All pass |
-| Inventory Risk | 14 | All pass |
-| E2E Workflow | 7 | All pass |
-| Health | 6 | All pass |
-| RAG Providers | 21 | All pass |
-| Platform (sourcing, ranking, agent, tracking, disruption) | 41 | All pass |
-| **Backend Total** | **206** | **All pass** |
-| Frontend (Vitest) | 14 | All pass |
-| **Grand Total** | **220** | **All pass** |
-
-### Running Tests
-
 ```bash
-# Backend (all tests)
-cd backend && python -m pytest
-
-# Backend (E2E only)
-cd backend && python -m pytest tests/test_e2e_workflow.py -v
-
-# Frontend
-cd frontend && npx vitest run
+cd backend && python -m pytest        # 270 tests
+cd frontend && npx vitest run         # 24 tests
+cd frontend && npx tsc -p tsconfig.app.json --noEmit
 ```
 
-### Test Infrastructure
-- In-memory SQLite with `StaticPool` for test isolation
-- `autouse` fixture clears all tables between tests
-- Mock providers for all external dependencies (no real APIs called)
-- ML models trained on synthetic data within test suite
+Tests use an in-memory SQLite database and never call outside services: AI, search and
+Fleetbase keys are blanked, and Fleetbase is replaced by a mock HTTP transport.
 
-## Known Limitations
+| Backend area | Tests |
+|--------------|------:|
+| Platform: sourcing, buyer ranking, paperwork, agent, tracking, disruption | 42 |
+| Fleetbase: orders, signed webhooks, sync, dispatch, drivers, auto-sync | 39 |
+| RAG and AI providers, report fallbacks, OpenRouter wiring | 49 |
+| Supply chain events, ML, inventory risk | 50 |
+| Quotations, purchase orders, scoring, RFQs, suppliers, components | 60 |
+| Order Assistant and GST, end-to-end workflow, health, schema sync | 30 |
+| **Total** | **270** |
 
-- ML models trained on synthetic data — not production-ready
-- Mock providers return deterministic responses unless API keys are configured
-- No database migrations yet: delete `backend/dev.db` after pulling schema changes
-- No authentication or authorization
-- No WebSocket real-time updates
-- Single-tenant design
+## Project layout
+
+```
+backend/
+  app/api/routes/     HTTP endpoints, one file per area
+  app/services/       business logic (scoring, RAG, agent, paperwork, tracking, Fleetbase sync)
+  app/integrations/   Fleetbase client and webhook signature check
+  app/ml/             arrival models (trained on synthetic data)
+  scripts/            seed_demo.py, reembed_documents.py
+  tests/
+frontend/src/
+  components/         one file per page, plus the map, Order Assistant and shared UI
+  api/                typed API client
+docs/
+  PLATFORM.md         product, data sources, safety rules, roadmap
+  FLEETBASE.md        Fleetbase setup, webhook security, Deliveries page
+```
+
+## Known limitations
+
+- **Arrival forecasts are trained on synthetic data** and are not reliable for real trips yet.
+- **Emails are not delivered.** Approved messages are recorded in the app's outbox; no email
+  service is connected.
+- **No ordering on supplier websites.** Orders go out by email.
+- **Fleetbase webhooks need a public URL.** Locally, auto-sync polling covers for them.
+- **The GST table covers a few HSN headings only**; check rates with your accountant before
+  relying on generated purchase orders.
+- No authentication or user accounts; single company.
+- `npm run build` stops on a type error in `frontend/vite.config.ts`; `npx vite build` builds fine.

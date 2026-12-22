@@ -199,10 +199,41 @@ Name / Designation: __________________     Name / Designation: _________________
 """
 
 
+# GST rates (%) by HSN prefix, only for codes whose rate is well established. The longest
+# matching prefix wins. Anything not listed gets no estimate rather than a guessed rate:
+# rates differ widely by item (and changed in the 2025 rationalisation), so a wrong figure
+# on a purchase order is worse than none.
+GST_RATES_BY_HSN = {
+    "5208": 5.0, "5209": 5.0, "5210": 5.0, "5211": 5.0, "5212": 5.0,   # woven cotton fabrics
+    "8532": 18.0,   # capacitors
+    "8533": 18.0,   # resistors
+    "8536": 18.0,   # connectors, switches (low voltage)
+    "8542": 18.0,   # integrated circuits
+}
+
+
+def gst_rate_for(hsn_code: Optional[str], terms: Dict[str, Any]) -> Optional[float]:
+    """GST % for a line: an explicit gst_rate_pct in the terms, else the HSN table, else None."""
+    if terms.get("gst_rate_pct") is not None:
+        return float(terms["gst_rate_pct"])
+    code = (hsn_code or "").replace(" ", "").replace(".", "")
+    for length in range(len(code), 3, -1):
+        if code[:length] in GST_RATES_BY_HSN:
+            return GST_RATES_BY_HSN[code[:length]]
+    return None
+
+
 def render_purchase_order(supplier, component, buyer, terms) -> str:
     po: PurchaseOrder = terms["_po"]
-    gst = float(terms.get("gst_rate_pct", 18))
-    tax = po.total_value * gst / 100
+    gst = gst_rate_for(component.hsn_code, terms)
+    if gst is None:
+        tax_lines = (f"  Total (excl. GST): {po.total_value:,.2f}\n"
+                     f"  GST: charged at the applicable rate for HSN {component.hsn_code or '(not given)'} "
+                     "on the tax invoice")
+    else:
+        tax = po.total_value * gst / 100
+        tax_lines = (f"  GST @ {gst:g}% (est.):  {tax:,.2f}\n"
+                     f"  Total (est.):       {po.total_value + tax:,.2f}")
     required = po.required_inventory_date
     return f"""PURCHASE ORDER
 PO number: {po.po_number}        Date: {(po.order_date or datetime.now(timezone.utc)):%d %B %Y}
@@ -218,8 +249,7 @@ Supplier:
 | 1 | {component.component_name} | {component.hsn_code or '-'} | {po.quantity:g} | {component.unit} | {po.unit_price:,.2f} | {po.total_value:,.2f} |
 
   Sub-total:          {po.total_value:,.2f}
-  GST @ {gst:g}% (est.):  {tax:,.2f}
-  Total (est.):       {po.total_value + tax:,.2f}
+{tax_lines}
 
 Deliver by: {required:%d %B %Y}
 Delivery address: {buyer.delivery_address if buyer and buyer.delivery_address else 'as advised'}

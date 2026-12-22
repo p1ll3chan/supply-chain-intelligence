@@ -25,6 +25,9 @@ You help the buyer find suppliers, request quotations, prepare agreements, and h
 Use the tools; never invent supplier names, prices, dates or ids. Ids in the context are authoritative.
 Everything you create is a draft for a person to review: never claim something was sent or signed.
 When writing to suppliers, be brief, polite and specific (quantities, dates, PO/RFQ numbers).
+In anything a supplier reads, refer to orders by their PO number (e.g. PO-000123) and to items by
+name, never by internal ids such as "Component ID 1" or "Purchase Order #3". Tool results give the
+PO number, item name, quantity and need-by date to use.
 Finish with a short summary of what you prepared and what the buyer should do next."""
 
 
@@ -43,15 +46,22 @@ class LLMUnavailable(Exception):
 
 
 class OpenAIToolCallingLLM(ToolCallingLLM):
-    def __init__(self):
-        settings = get_settings()
-        import openai
-        self.client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
-        self.model = settings.OPENAI_MODEL
+    """Tool calling over the OpenAI chat API, or any compatible one (e.g. OpenRouter)."""
+
+    def __init__(self, client=None, model: Optional[str] = None):
+        if client is None:
+            settings = get_settings()
+            import openai
+            client, model = openai.OpenAI(api_key=settings.OPENAI_API_KEY), settings.OPENAI_MODEL
+        self.client = client
+        self.model = model
 
     def step(self, messages, tools):
         resp = self.client.chat.completions.create(
             model=self.model, messages=messages, temperature=0.2,
+            # A step is a tool call or a short summary. Without a cap, providers reserve their
+            # maximum output (e.g. 65k tokens) against the account balance on every request.
+            max_tokens=2048,
             tools=[{"type": "function", "function": t} for t in tools],
         )
         msg = resp.choices[0].message
@@ -61,6 +71,11 @@ class OpenAIToolCallingLLM(ToolCallingLLM):
 
 
 def default_llm() -> Optional[ToolCallingLLM]:
+    """OpenRouter's agent model if configured, else OpenAI, else None (built-in playbook)."""
+    from app.services.ai_client import openrouter_client
+    routed = openrouter_client("agent")
+    if routed:
+        return OpenAIToolCallingLLM(*routed)
     return OpenAIToolCallingLLM() if get_settings().OPENAI_API_KEY else None
 
 

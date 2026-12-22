@@ -73,13 +73,17 @@ class OpenAILLMProvider(LLMProvider):
     Generates intelligent supplier intelligence reports.
     """
 
-    def __init__(self):
-        settings = get_settings()
-        if not settings.OPENAI_API_KEY:
-            raise ValueError("OPENAI_API_KEY is required for OpenAI LLM")
-        import openai
-        self._client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
-        self._model = settings.OPENAI_MODEL
+    def __init__(self, client=None, model: Optional[str] = None):
+        """Defaults to OpenAI; pass an OpenAI-compatible client (e.g. OpenRouter) and model."""
+        if client is None:
+            settings = get_settings()
+            if not settings.OPENAI_API_KEY:
+                raise ValueError("OPENAI_API_KEY is required for OpenAI LLM")
+            import openai
+            client, model = openai.OpenAI(api_key=settings.OPENAI_API_KEY), settings.OPENAI_MODEL
+        self._client = client
+        self._model = model
+        self.model_label = model
 
     def generate_response(self, prompt: str) -> str:
         response = self._client.chat.completions.create(
@@ -89,7 +93,12 @@ class OpenAILLMProvider(LLMProvider):
                     "You are a supply chain intelligence analyst. "
                     "Analyze supplier data and provide actionable insights. "
                     "Always distinguish FACT (from data) from INTERPRETATION (your analysis). "
-                    "Be specific and cite sources when available."
+                    "Be specific and cite sources when available.\n\n"
+                    # The app renders exactly this subset; tables and # headings show as raw text
+                    "Format rules: start each section with a line like **Quantitative Score Summary:** "
+                    "and put its points on lines starting with '- '. Start a line or bullet with "
+                    "'FACT: ' or 'INTERPRETATION: ' to label it. Use **bold** for emphasis. "
+                    "Do not use tables, '#' headings, code blocks or horizontal rules. Keep it under 400 words."
                 )},
                 {"role": "user", "content": prompt},
             ],
@@ -137,6 +146,12 @@ def get_llm_provider() -> LLMProvider:
             return ClaudeLLMProvider()
         except Exception:
             return MockLLMProvider()
+    if settings.LLM_PROVIDER in ("auto", "openrouter"):
+        from app.services.ai_client import openrouter_client
+        routed = openrouter_client("report")
+        if routed:
+            return OpenAILLMProvider(*routed)
+        return MockLLMProvider()
     if settings.LLM_PROVIDER == "openai" and settings.OPENAI_API_KEY:
         try:
             return OpenAILLMProvider()
@@ -393,6 +408,7 @@ def generate_supplier_intelligence(
     # Generate response. MockLLMProvider means no AI model is configured (the
     # same rule as ai_providers.llm_is_real); its canned text would read as real
     # analysis, so build the report from the supplier's own scores instead.
+    generated_by = None  # model that wrote the report; None = offline summary from scores
     if isinstance(llm_provider, MockLLMProvider):
         notices.append(
             "AI analysis is not configured. "
@@ -402,6 +418,7 @@ def generate_supplier_intelligence(
     else:
         try:
             response = llm_provider.generate_response(prompt)
+            generated_by = getattr(llm_provider, "model_label", None) or type(llm_provider).__name__
         except Exception as e:
             logger.warning("RAG LLM call failed: %r", e)
             notices.append(
@@ -442,4 +459,5 @@ def generate_supplier_intelligence(
         "sources": sources,
         "web_sources": web_sources,
         "notices": notices,
+        "generated_by": generated_by,
     }

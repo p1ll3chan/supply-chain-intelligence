@@ -27,9 +27,17 @@ class Settings(BaseSettings):
     OPENAI_MODEL: str = "gpt-4o-mini"
     OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
 
-    # LLM provider: "anthropic" (Claude), "openai", or "mock". Embeddings stay OpenAI/mock
-    # because Anthropic has no embeddings endpoint.
-    LLM_PROVIDER: str = "mock"
+    # OpenRouter (one key, many models, OpenAI-compatible API). When the key is set it is used
+    # for supplier reports, the agent and embeddings, each with the model suited to the job.
+    OPENROUTER_API_KEY: str = ""
+    OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
+    OPENROUTER_REPORT_MODEL: str = "anthropic/claude-haiku-5.5"       # fast, cheap, follows format
+    OPENROUTER_AGENT_MODEL: str = "anthropic/claude-sonnet-5.5"       # reliable multi-step tool use
+    OPENROUTER_EMBEDDING_MODEL: str = "openai/text-embedding-3-small"  # 1536-dim, cheap
+
+    # Report LLM: "auto" (OpenRouter if its key is set, else offline), "openrouter", "openai",
+    # "anthropic" (Claude direct) or "mock" (always offline).
+    LLM_PROVIDER: str = "auto"
     ANTHROPIC_MODEL: str = "claude-opus-5-5"
 
     # RAG: Feature toggles

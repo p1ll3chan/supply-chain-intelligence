@@ -311,6 +311,9 @@ export function SupplierIntelligence() {
                     </div>
                   )}
                   <ReportView text={report.report} />
+                  <p className="report-sources">
+                    {report.generated_by ? `Written by ${report.generated_by}` : 'Offline summary from scores'}
+                  </p>
                   {report.sources.length > 0 && (
                     <p className="report-sources">
                       Based on {report.sources.length} source{report.sources.length === 1 ? '' : 's'}.

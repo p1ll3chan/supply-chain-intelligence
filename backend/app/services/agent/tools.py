@@ -61,8 +61,21 @@ def t_draft_document(db: Session, doc_type: str, supplier_id: int, component_id:
                      terms: Dict[str, Any] | None = None) -> Dict[str, Any]:
     doc = generate_document(db, DocumentType(doc_type), supplier_id, component_id=component_id,
                             purchase_order_id=purchase_order_id, buyer_profile_id=buyer_profile_id, terms=terms)
-    return {"document_id": doc.id, "doc_type": doc.doc_type.value, "title": doc.title, "version": doc.version,
-            "status": doc.status.value}
+    out = {"document_id": doc.id, "doc_type": doc.doc_type.value, "title": doc.title, "version": doc.version,
+           "status": doc.status.value}
+    if purchase_order_id:
+        # The human-readable facts a supplier email needs; the model must not quote internal ids
+        from app.models.purchase_order import PurchaseOrder
+        po = db.get(PurchaseOrder, purchase_order_id)
+        if po is not None:
+            comp = po.component
+            out["order"] = {
+                "po_number": po.po_number,
+                "item": comp.component_name if comp else None,
+                "quantity": f"{po.quantity:g} {comp.unit if comp else ''}".strip(),
+                "need_by": f"{po.required_inventory_date:%d %b %Y}" if po.required_inventory_date else None,
+            }
+    return out
 
 
 def t_draft_message(db: Session, supplier_id: int, subject: str, body: str, purchase_order_id: int | None = None,

@@ -79,3 +79,43 @@ def test_order_email_flow_through_api(client, db, world):
     assert client.post(f"/api/v1/messages/{msg['id']}/approve", json={}).json()["status"] == "APPROVED"
     sent = client.post(f"/api/v1/messages/{msg['id']}/send").json()
     assert sent["status"] == "SENT" and sent["sent_at"]
+
+
+# ---------------------------------------------------------------- GST on the purchase order
+from app.models.procurement_document import DocumentType  # noqa: E402
+from app.services.paperwork import generate_document, gst_rate_for  # noqa: E402
+
+
+class TestGstRate:
+    def test_rate_comes_from_hsn_code(self):
+        assert gst_rate_for("5208", {}) == 5.0          # woven cotton fabric
+        assert gst_rate_for("52083190", {}) == 5.0      # 8-digit code, longest prefix wins
+        assert gst_rate_for("8542.31", {}) == 18.0      # ICs, with a dot
+        assert gst_rate_for("8533", {}) == 18.0         # resistors
+
+    def test_explicit_rate_in_terms_wins(self):
+        assert gst_rate_for("5208", {"gst_rate_pct": 12}) == 12.0
+
+    def test_unknown_or_missing_code_gets_no_guess(self):
+        assert gst_rate_for("4819", {}) is None         # not in the table: not estimated
+        assert gst_rate_for(None, {}) is None
+        assert gst_rate_for("52", {}) is None           # too short to match a heading
+
+
+def test_fabric_purchase_order_uses_5_percent(db, world):
+    po = make_po(db, world["near"], world["component"], world["q_near"], status=POStatus.PLACED, qty=1000)
+    doc = generate_document(db, DocumentType.PURCHASE_ORDER, world["near"].id, purchase_order_id=po.id)
+    sub = po.total_value
+    assert "GST @ 5% (est.)" in doc.content
+    assert f"Total (est.):       {sub * 1.05:,.2f}" in doc.content
+    assert "18%" not in doc.content
+
+
+def test_purchase_order_without_known_rate_shows_no_tax_figure(db, world):
+    world["component"].hsn_code = "4819"
+    db.commit()
+    po = make_po(db, world["near"], world["component"], world["q_near"], status=POStatus.PLACED)
+    doc = generate_document(db, DocumentType.PURCHASE_ORDER, world["near"].id, purchase_order_id=po.id)
+    assert "GST @" not in doc.content
+    assert "Total (excl. GST)" in doc.content
+    assert "applicable rate for HSN 4819" in doc.content

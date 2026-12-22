@@ -4,6 +4,7 @@ Reads all settings from environment variables with sensible defaults.
 """
 from pydantic_settings import BaseSettings
 from functools import lru_cache
+from typing import Optional
 
 
 class Settings(BaseSettings):
@@ -61,6 +62,37 @@ class Settings(BaseSettings):
     FLEETBASE_TIMEOUT_SECONDS: float = 15.0
     FLEETBASE_SYNC_SECONDS: int = 20     # poll active deliveries this often; 0 = off
     FLEETBASE_CONSOLE_URL: str = ""      # e.g. http://localhost:4200, for "open in Fleetbase" links
+
+    # Authentication (docs/AUTHENTICATION.md)
+    PUBLIC_APP_URL: str = "http://localhost:3000"   # base of links in emails (verify, reset, invite)
+    SESSION_COOKIE_NAME: str = "sci_session"
+    CSRF_COOKIE_NAME: str = "sci_csrf"
+    COOKIE_SECURE: Optional[bool] = None             # None = Secure everywhere except development/testing
+    SESSION_TTL_HOURS: int = 336                     # absolute lifetime (14 days)
+    SESSION_IDLE_HOURS: int = 72                     # signed out after this long unused
+    REQUIRE_EMAIL_VERIFICATION: bool = True
+    PASSWORD_MIN_LENGTH: int = 12
+    LOGIN_MAX_FAILURES: int = 5                      # per account, then locked
+    LOGIN_LOCK_MINUTES: int = 15
+    AUTH_RATE_LIMIT_PER_MINUTE: int = 20             # per client IP, on login/register/reset
+    VERIFY_TOKEN_TTL_HOURS: int = 48
+    RESET_TOKEN_TTL_MINUTES: int = 60
+    INVITATION_TTL_DAYS: int = 7
+
+    # Email (account emails; supplier messages are separate and never auto-sent)
+    EMAIL_BACKEND: str = "log"                       # log | smtp
+    EMAIL_FROM: str = "Supply Chain Intelligence <no-reply@localhost>"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_STARTTLS: bool = True
+
+    @property
+    def cookie_secure(self) -> bool:
+        if self.COOKIE_SECURE is not None:
+            return self.COOKIE_SECURE
+        return self.APP_ENV.lower() not in ("development", "testing")
 
     class Config:
         env_file = ".env"

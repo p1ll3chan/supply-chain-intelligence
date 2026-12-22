@@ -80,7 +80,7 @@ Options weighed:
 | Better Auth | Good library | TypeScript-only; our backend is Python |
 | **Self-hosted (chosen)** | No vendor, runs offline and in CI, users live in our Postgres beside memberships | We own the security work, so it must follow standard practice exactly |
 
-Design: Argon2id password hashing; **server-side sessions** (a random token in an `HttpOnly`,
+Design: scrypt password hashing (OWASP parameters; Argon2id would need a native dependency, and OWASP lists scrypt as the alternative); **server-side sessions** (a random token in an `HttpOnly`,
 `Secure`, `SameSite=Lax` cookie, stored only as a SHA-256 hash, with expiry, idle timeout and
 revocation) instead of long-lived JWTs, because sessions can be revoked instantly; CSRF
 protection with a double-submit token on unsafe methods; single-use, expiring, hashed tokens for
@@ -138,7 +138,7 @@ Germany never sees Indian GST.
 |-------|-------|------------|
 | 0 | This audit and baseline | Done |
 | 1 | Alembic; users, organizations, memberships; `organization_id` everywhere; backfill existing data | Done: copies of `dev.db` (196 rows) and `demo.db` (56) upgrade with no rows lost; 15 migration tests pass on SQLite and Postgres 16 |
-| 2 | Registration, verification, login, sessions, password reset, RBAC | Auth and role tests pass |
+| 2 | Registration, verification, login, sessions, password reset, RBAC | Done: 56 auth and organization tests; existing endpoints not yet protected (Phase 3) |
 | 3 | Automatic tenant scoping, RLS, tenant-aware routes, vector search and background jobs | Org A cannot read or change Org B through any endpoint |
 | 4 | Frontend sign-in, onboarding, organization switcher, members, settings | Existing pages work inside a workspace |
 | 5 | Redis, worker process, object storage, notifications, observability | Jobs keep tenant context |

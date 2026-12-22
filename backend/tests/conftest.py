@@ -92,3 +92,40 @@ def db():
         yield session
     finally:
         session.close()
+
+
+@pytest.fixture(autouse=True)
+def _reset_auth_state():
+    """Rate-limit counters and the captured email outbox are process-wide; clear them per test."""
+    from app.auth.ratelimit import limiter
+    from app.services.notifications import email
+    limiter.reset()
+    email.outbox.clear()
+    yield
+    limiter.reset()
+    email.outbox.clear()
+
+
+@pytest.fixture()
+def new_client(client):
+    """Factory for extra clients (separate cookie jars), sharing the test database."""
+    from fastapi.testclient import TestClient as _TC
+    made = []
+
+    def make():
+        c = _TC(app)
+        made.append(c)
+        return c
+    yield make
+    for c in made:
+        c.close()
+
+
+@pytest.fixture()
+def settings():
+    from app.core.config import get_settings
+    s = get_settings()
+    saved = dict(vars(s))
+    yield s
+    for k, v in saved.items():
+        setattr(s, k, v)

@@ -20,6 +20,8 @@ from app.api.routes.paperwork import router as paperwork_router
 from app.api.routes.agent import router as agent_router
 from app.api.routes.tracking import router as tracking_router
 from app.api.routes.fleetbase import router as fleetbase_router
+from app.api.routes.auth import router as auth_router
+from app.api.routes.organizations import router as organizations_router
 
 api_router = APIRouter()
 
@@ -62,3 +64,7 @@ api_router.include_router(tracking_router)
 
 # Integrations — Fleetbase delivery execution and tracking webhooks
 api_router.include_router(fleetbase_router)
+
+# SaaS — accounts, sessions, organizations, members
+api_router.include_router(auth_router)
+api_router.include_router(organizations_router)

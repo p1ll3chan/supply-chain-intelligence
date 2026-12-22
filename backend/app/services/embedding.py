@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import List
+from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from app.models.document import DocumentChunk
@@ -39,13 +39,16 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
     Generates 1536-dimensional vectors for semantic search.
     """
 
-    def __init__(self):
-        settings = get_settings()
-        if not settings.OPENAI_API_KEY:
-            raise ValueError("OPENAI_API_KEY is required for OpenAI embeddings")
-        import openai
-        self._client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
-        self._model = settings.OPENAI_EMBEDDING_MODEL
+    def __init__(self, client=None, model: Optional[str] = None):
+        """Defaults to OpenAI; pass an OpenAI-compatible client (e.g. OpenRouter) and model."""
+        if client is None:
+            settings = get_settings()
+            if not settings.OPENAI_API_KEY:
+                raise ValueError("OPENAI_API_KEY is required for OpenAI embeddings")
+            import openai
+            client, model = openai.OpenAI(api_key=settings.OPENAI_API_KEY), settings.OPENAI_EMBEDDING_MODEL
+        self._client = client
+        self._model = model
 
     def embed_text(self, text: str) -> List[float]:
         response = self._client.embeddings.create(
@@ -60,6 +63,10 @@ def get_embedding_provider() -> EmbeddingProvider:
     Factory function: returns OpenAI provider if API key is set, else mock.
     """
     settings = get_settings()
+    from app.services.ai_client import openrouter_client
+    routed = openrouter_client("embedding")
+    if routed:
+        return OpenAIEmbeddingProvider(*routed)
     if settings.OPENAI_API_KEY:
         try:
             return OpenAIEmbeddingProvider()

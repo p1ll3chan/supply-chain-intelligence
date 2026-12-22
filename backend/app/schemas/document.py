@@ -43,3 +43,5 @@ class IntelligenceReport(BaseModel):
     web_sources: Optional[List[Dict[str, Any]]] = None
     # Set when an outside service failed and the report was degraded
     notices: List[str] = []
+    # Model that wrote the report, or None for the offline summary built from scores
+    generated_by: Optional[str] = None

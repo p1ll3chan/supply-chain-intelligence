@@ -131,6 +131,8 @@ export interface IntelligenceReport {
   sources: Array<Record<string, unknown>>
   /** Set when an outside AI or search service failed and the report was degraded */
   notices?: string[]
+  /** Model that wrote the report; null means the offline summary built from scores */
+  generated_by?: string | null
 }
 
 // ---- Deliveries / Fleetbase -------------------------------------------------

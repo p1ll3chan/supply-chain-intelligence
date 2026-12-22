@@ -1,9 +1,10 @@
 from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, JSON, Text
 from sqlalchemy.sql import func
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
 
-class BuyerProfile(Base):
+class BuyerProfile(TenantOwned, Base):
     """
     The buyer's perspective: what matters to them when choosing suppliers.
     Drives preference-aware ranking and the RAG query.

@@ -2,9 +2,10 @@ from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Boo
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
 
-class Supplier(Base):
+class Supplier(TenantOwned, Base):
     __tablename__ = "suppliers"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -50,7 +51,7 @@ class Supplier(Base):
     listings = relationship("SupplierListing", back_populates="supplier", cascade="all, delete-orphan")
 
 
-class SupplierComponent(Base):
+class SupplierComponent(TenantOwned, Base):
     __tablename__ = "supplier_components"
 
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), primary_key=True)
@@ -64,7 +65,7 @@ class SupplierComponent(Base):
     component = relationship("Component", back_populates="suppliers")
 
 
-class SupplierListing(Base):
+class SupplierListing(TenantOwned, Base):
     """A product a supplier advertises on a marketplace or catalogue (not live stock)."""
     __tablename__ = "supplier_listings"
 

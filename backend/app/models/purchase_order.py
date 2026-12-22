@@ -3,6 +3,7 @@ from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import enum
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
 
 class POStatus(str, enum.Enum):
@@ -14,7 +15,7 @@ class POStatus(str, enum.Enum):
     CANCELLED = "CANCELLED"
 
 
-class PurchaseOrder(Base):
+class PurchaseOrder(TenantOwned, Base):
     __tablename__ = "purchase_orders"
 
     id = Column(Integer, primary_key=True, index=True)

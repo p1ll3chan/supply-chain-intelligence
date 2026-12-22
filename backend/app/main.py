@@ -8,6 +8,7 @@ from app.core.config import get_settings
 from app.api import api_router
 from app.database.session import Base, engine
 from app.database.schema_sync import add_missing_columns
+from app.database import migrate
 from app.services import fleetbase_autosync
 
 # Ensure all models are registered
@@ -16,6 +17,7 @@ import app.models.inventory  # noqa: F401
 import app.models.buyer  # noqa: F401
 import app.models.procurement_document  # noqa: F401
 import app.models.shipment  # noqa: F401
+import app.models  # noqa: F401  registers every model, including tenancy
 
 settings = get_settings()
 
@@ -42,8 +44,14 @@ app.include_router(api_router, prefix="/api/v1")
 
 @app.on_event("startup")
 def on_startup():
-    Base.metadata.create_all(bind=engine)
-    add_missing_columns(engine, Base.metadata)
+    env = settings.APP_ENV.lower()
+    if env == "testing":
+        Base.metadata.create_all(bind=engine)  # tests build their own schema
+    elif env == "development":
+        migrate.upgrade_to_head(engine)
+        add_missing_columns(engine, Base.metadata)  # dev safety net; migrations are the source of truth
+    else:
+        migrate.require_head(engine)
 
 
 _background_tasks = []

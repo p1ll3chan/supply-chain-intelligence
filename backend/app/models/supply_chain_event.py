@@ -3,6 +3,7 @@ from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import enum
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
 
 class EventType(str, enum.Enum):
@@ -14,7 +15,7 @@ class EventType(str, enum.Enum):
     WAREHOUSE_DELAY = "WAREHOUSE_DELAY"
 
 
-class SupplyChainEvent(Base):
+class SupplyChainEvent(TenantOwned, Base):
     __tablename__ = "supply_chain_events"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -29,7 +30,7 @@ class SupplyChainEvent(Base):
     prediction_history_entries = relationship("PredictionHistory", back_populates="triggering_event")
 
 
-class PredictionHistory(Base):
+class PredictionHistory(TenantOwned, Base):
     __tablename__ = "prediction_history"
 
     id = Column(Integer, primary_key=True, index=True)

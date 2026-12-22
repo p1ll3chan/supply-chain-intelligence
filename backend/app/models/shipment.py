@@ -3,6 +3,7 @@ from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import enum
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
 
 class TransportMode(str, enum.Enum):
@@ -19,7 +20,7 @@ class ShipmentStatus(str, enum.Enum):
     ARRIVED = "ARRIVED"
 
 
-class Shipment(Base):
+class Shipment(TenantOwned, Base):
     __tablename__ = "shipments"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -53,7 +54,7 @@ class Shipment(Base):
                          order_by="LocationPing.recorded_at", cascade="all, delete-orphan")
 
 
-class IntegrationEventReceipt(Base):
+class IntegrationEventReceipt(TenantOwned, Base):
     """One row per webhook delivery we processed, so provider retries are not applied twice."""
     __tablename__ = "integration_event_receipts"
     __table_args__ = (UniqueConstraint("provider", "event_id", name="uq_integration_event"),)
@@ -67,7 +68,7 @@ class IntegrationEventReceipt(Base):
     received_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
-class LocationPing(Base):
+class LocationPing(TenantOwned, Base):
     __tablename__ = "location_pings"
 
     id = Column(Integer, primary_key=True, index=True)

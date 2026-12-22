@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 import os
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["ENVIRONMENT"] = "testing"
+os.environ["APP_ENV"] = "testing"
 os.environ["FLEETBASE_SYNC_SECONDS"] = "0"   # no background polling during tests
 # Tests must never reach paid/external services, even if backend/.env holds real keys.
 # Environment variables take precedence over the .env file in pydantic-settings.

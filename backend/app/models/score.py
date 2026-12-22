@@ -2,9 +2,10 @@ from sqlalchemy import Column, Integer, Float, ForeignKey, DateTime, JSON
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
 
-class SupplierScore(Base):
+class SupplierScore(TenantOwned, Base):
     __tablename__ = "supplier_scores"
 
     id = Column(Integer, primary_key=True, index=True)

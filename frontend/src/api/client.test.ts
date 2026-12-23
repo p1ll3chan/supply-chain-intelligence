@@ -69,4 +69,30 @@ describe('API Client', () => {
 
     await expect(api.getComponents()).rejects.toThrow()
   })
+
+  it('sends cookies and echoes the CSRF cookie on writes, not on reads', async () => {
+    document.cookie = 'sci_csrf=csrf123; path=/'
+    mockFetch.mockReturnValue(jsonResponse({}))
+    await api.getComponents()
+    const [, readInit] = mockFetch.mock.calls[0]
+    expect(readInit.credentials).toBe('same-origin')
+    expect(readInit.headers['X-CSRF-Token']).toBeUndefined()
+    await api.updatePOStatus(1, 'APPROVED')
+    const [, writeInit] = mockFetch.mock.calls[1]
+    expect(writeInit.method).toBe('PATCH')
+    expect(writeInit.headers['X-CSRF-Token']).toBe('csrf123')
+    document.cookie = 'sci_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'
+  })
+
+  it('announces an expired session on 401 and keeps the status on errors', async () => {
+    const expired = vi.fn()
+    window.addEventListener('sci:session-expired', expired)
+    mockFetch.mockReturnValue(jsonResponse({ detail: 'Sign in to continue.' }, 401))
+    await expect(api.getComponents()).rejects.toMatchObject({ status: 401, message: 'Sign in to continue.' })
+    expect(expired).toHaveBeenCalledTimes(1)
+    mockFetch.mockReturnValue(jsonResponse({ detail: 'Your role does not allow this.' }, 403))
+    await expect(api.getComponents()).rejects.toMatchObject({ status: 403 })
+    expect(expired).toHaveBeenCalledTimes(1)
+    window.removeEventListener('sci:session-expired', expired)
+  })
 })

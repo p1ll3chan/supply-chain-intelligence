@@ -18,19 +18,114 @@ import type {
   BuyerProfile,
   ProcurementDocument,
   SupplierMessage,
+  Me,
+  CurrentOrganization,
+  OrganizationInput,
+  Member,
+  Invitation,
+  AccountSession,
+  AuditEntry,
+  InvitationPreview,
 } from './types'
 
+const json = (body: unknown) => JSON.stringify(body)
+
+/** Accounts, sessions and organizations (see docs/AUTHENTICATION.md). */
+export const authApi = {
+  me: () => request<Me>('/auth/me'),
+  register: (email: string, password: string, full_name: string) =>
+    request<{ message: string }>('/auth/register', { method: 'POST', body: json({ email, password, full_name }) }),
+  verifyEmail: (token: string) =>
+    request<{ message: string }>('/auth/verify-email', { method: 'POST', body: json({ token }) }),
+  resendVerification: (email: string) =>
+    request<{ message: string }>('/auth/resend-verification', { method: 'POST', body: json({ email }) }),
+  login: (email: string, password: string) =>
+    request<Me>('/auth/login', { method: 'POST', body: json({ email, password }) }),
+  logout: () => request<{ message: string }>('/auth/logout', { method: 'POST' }),
+  logoutAll: () => request<{ message: string }>('/auth/logout-all', { method: 'POST' }),
+  forgotPassword: (email: string) =>
+    request<{ message: string }>('/auth/forgot-password', { method: 'POST', body: json({ email }) }),
+  resetPassword: (token: string, new_password: string) =>
+    request<{ message: string }>('/auth/reset-password', { method: 'POST', body: json({ token, new_password }) }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ message: string }>('/auth/change-password', {
+      method: 'POST', body: json({ current_password, new_password }),
+    }),
+  updateProfile: (full_name: string) => request<Me>('/auth/me', { method: 'PATCH', body: json({ full_name }) }),
+  switchOrganization: (organization_id: number) =>
+    request<Me>('/auth/active-organization', { method: 'POST', body: json({ organization_id }) }),
+  sessions: () => request<AccountSession[]>('/auth/sessions'),
+  revokeSession: (id: number) => request<{ message: string }>(`/auth/sessions/${id}`, { method: 'DELETE' }),
+
+  createOrganization: (body: OrganizationInput & { name: string }) =>
+    request<CurrentOrganization>('/organizations', { method: 'POST', body: json(body) }),
+  currentOrganization: () => request<CurrentOrganization>('/organizations/current'),
+  updateOrganization: (body: Partial<OrganizationInput>) =>
+    request<CurrentOrganization>('/organizations/current', { method: 'PATCH', body: json(body) }),
+  members: () => request<Member[]>('/organizations/current/members'),
+  changeRole: (membershipId: number, role: string) =>
+    request<Member>(`/organizations/current/members/${membershipId}`, { method: 'PATCH', body: json({ role }) }),
+  removeMember: (membershipId: number) =>
+    request<{ message: string }>(`/organizations/current/members/${membershipId}`, { method: 'DELETE' }),
+  invitations: () => request<Invitation[]>('/organizations/current/invitations'),
+  invite: (email: string, role: string) =>
+    request<Invitation>('/organizations/current/invitations', { method: 'POST', body: json({ email, role }) }),
+  revokeInvitation: (id: number) =>
+    request<{ message: string }>(`/organizations/current/invitations/${id}`, { method: 'DELETE' }),
+  previewInvitation: (token: string) =>
+    request<InvitationPreview>('/invitations/preview', { method: 'POST', body: json({ token }) }),
+  acceptInvitation: (token: string) =>
+    request<CurrentOrganization>('/invitations/accept', { method: 'POST', body: json({ token }) }),
+  auditLog: () => request<AuditEntry[]>('/organizations/current/audit-log'),
+}
+
 const BASE = '/api/v1'
+const CSRF_COOKIE = 'sci_csrf'
+const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS']
+
+/** Fired when the server says the session is gone, so the app can show sign-in. */
+export const SESSION_EXPIRED_EVENT = 'sci:session-expired'
+
+/** An API error that keeps the HTTP status, so callers can react to 401/403/409. */
+export class ApiError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+function csrfToken(): string | null {
+  const match = document.cookie.split('; ').find((c) => c.startsWith(`${CSRF_COOKIE}=`))
+  return match ? decodeURIComponent(match.slice(CSRF_COOKIE.length + 1)) : null
+}
+
+/** Session cookie is HttpOnly and sent automatically; writes also echo the CSRF cookie. */
+function authHeaders(method: string): Record<string, string> {
+  if (SAFE_METHODS.includes(method.toUpperCase())) return {}
+  const token = csrfToken()
+  return token ? { 'X-CSRF-Token': token } : {}
+}
+
+async function failure(res: Response, fallback: string): Promise<ApiError> {
+  const body = await res.json().catch(() => ({ detail: res.statusText }))
+  const detail = typeof body.detail === 'string' ? body.detail
+    : Array.isArray(body.detail) ? body.detail.map((d: { msg?: string }) => d.msg).filter(Boolean).join('; ')
+    : ''
+  if (res.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+  return new ApiError(detail || `${fallback}: ${res.status}`, res.status)
+}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const method = options?.method ?? 'GET'
   const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
     ...options,
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...authHeaders(method), ...options?.headers },
   })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(body.detail || `Request failed: ${res.status}`)
-  }
+  if (!res.ok) throw await failure(res, 'Request failed')
+  if (res.status === 204) return undefined as T
   return res.json()
 }
 
@@ -44,11 +139,10 @@ export const api = {
     const res = await fetch(`${BASE}/components/import`, {
       method: 'POST',
       body: formData,
+      credentials: 'same-origin',
+      headers: authHeaders('POST'),
     })
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({ detail: res.statusText }))
-      throw new Error(body.detail || `Import failed: ${res.status}`)
-    }
+    if (!res.ok) throw await failure(res, 'Import failed')
     return res.json()
   },
 

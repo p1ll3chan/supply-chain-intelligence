@@ -13,6 +13,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.auth import ratelimit
 from app.auth.deps import OrgContext, current_session, current_user, require
 from app.auth.permissions import ROLE_PERMISSIONS, Perm, can_assign_role
 from app.auth.tokens import as_utc, hash_token, new_token, utcnow
@@ -22,7 +23,7 @@ from app.models.tenancy import (
     AuditLog, Organization, OrganizationInvitation, OrganizationMembership, Role, User, UserSession,
 )
 from app.schemas.auth import (
-    AuditLogOut, CurrentOrganizationOut, InvitationIn, InvitationOut, MemberOut, MessageOut,
+    AuditLogOut, CurrentOrganizationOut, InvitationIn, InvitationOut, InvitationPreviewOut, MemberOut, MessageOut,
     OrganizationCreateIn, OrganizationOut, OrganizationUpdateIn, RoleIn, TokenIn,
 )
 from app.services import audit
@@ -222,13 +223,32 @@ def revoke_invitation(invitation_id: int, request: Request,
     return MessageOut(message="Invitation revoked.")
 
 
-@router.post("/invitations/accept", response_model=CurrentOrganizationOut)
-def accept_invitation(body: TokenIn, request: Request, user: User = Depends(current_user),
-                      session: UserSession = Depends(current_session), db: Session = Depends(get_db)):
-    inv = db.query(OrganizationInvitation).filter(OrganizationInvitation.token_hash == hash_token(body.token)).first()
+def _open_invitation(db: Session, token: str) -> OrganizationInvitation:
+    inv = db.query(OrganizationInvitation).filter(OrganizationInvitation.token_hash == hash_token(token)).first()
     if (inv is None or inv.accepted_at is not None or inv.revoked_at is not None
             or as_utc(inv.expires_at) <= utcnow()):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This invitation is invalid or has expired.")
+    return inv
+
+
+@router.post("/invitations/preview", response_model=InvitationPreviewOut)
+def preview_invitation(body: TokenIn, request: Request, user: User = Depends(current_user),
+                       db: Session = Depends(get_db)):
+    """What an invitation is for, so the invitee knows what they are accepting. Needs the secret
+    token from the email and a signed-in account; changes nothing."""
+    ratelimit.enforce(request, "auth", get_settings().AUTH_RATE_LIMIT_PER_MINUTE)
+    inv = _open_invitation(db, body.token)
+    org = db.get(Organization, inv.organization_id)
+    if org is None or org.status != "active":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This invitation is invalid or has expired.")
+    return InvitationPreviewOut(organization_name=org.name, role=inv.role, email=inv.email,
+                                for_you=inv.email == user.email, expires_at=inv.expires_at)
+
+
+@router.post("/invitations/accept", response_model=CurrentOrganizationOut)
+def accept_invitation(body: TokenIn, request: Request, user: User = Depends(current_user),
+                      session: UserSession = Depends(current_session), db: Session = Depends(get_db)):
+    inv = _open_invitation(db, body.token)
     if inv.email != user.email:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This invitation was sent to a different email address.")
     if user.email_verified_at is None:

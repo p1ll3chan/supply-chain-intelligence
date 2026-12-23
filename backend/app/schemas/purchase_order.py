@@ -31,6 +31,7 @@ class PurchaseOrderResponse(BaseModel):
     updated_at: Optional[datetime] = None
     # The currency of the supplier's quotation; prices on the PO are in it
     currency: str = "USD"
+    supplier_name: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

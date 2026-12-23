@@ -107,13 +107,33 @@ Rules:
   `python scripts/set_organization_status.py <slug> suspended|active`. Members of a suspended
   organization can sign in but get 403 inside it.
 - Membership, role, invitation, login, password and session events go to `audit_logs`.
+- **First member of an organization with no members** (the one migration 0002 created from
+  existing data, or the seeded demo organization): a platform operator runs
+  `python scripts/invite_member.py <slug> <email> [ROLE]` (default `OWNER`). It prints an
+  invitation link; the person signs up or signs in with that address and accepts.
+
+## Web app
+
+The React app (`frontend/src/auth/`) uses the same cookies as any browser client:
+
+- Every request is same-origin (Vite proxies `/api` in development; serve both behind one
+  origin in production) with `credentials: 'same-origin'`. The session cookie is HttpOnly
+  and never touched by JavaScript.
+- Unsafe methods echo the `sci_csrf` cookie in `X-CSRF-Token` (`api/client.ts`).
+- A 401 from any call fires `sci:session-expired`; the app returns to sign-in with a notice.
+- Hash routes match the links in emails: `#sign-in`, `#register`, `#forgot-password`,
+  `#reset-password?token=`, `#verify-email?token=`, `#accept-invitation?token=`. Email links work
+  signed in or out; an invitation asks the person to sign in first.
+- Signed in with no active organization: onboarding creates one (country, currency, time zone,
+  units and tax region default from the browser). With several, a workspace switcher in the
+  sidebar changes the session's active organization and reloads every page.
+- Team, Settings and Your account pages cover members and roles, invitations, organization
+  details, the audit log, profile, password and active sessions. Buttons a role cannot use are
+  hidden (the server still enforces every permission).
 
 ## Not done yet
 
-- **Existing business endpoints (components, suppliers, POs…) are still open.** Phase 3 puts
-  them behind `require(...)` with tenant scoping; doing it now would lock out the current
-  frontend before it has a sign-in screen (Phase 4).
 - Google and Microsoft sign-in (OAuth) and TOTP MFA: `users.mfa_secret` and the session model
   are ready for them; not implemented.
-- The auth tests run on SQLite. Postgres-specific security (row-level security) is Phase 3 and
-  is tested on Postgres.
+- The invitation page does not show which organization the link is for before accepting
+  (there is no public endpoint that reveals it for a token).

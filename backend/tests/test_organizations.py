@@ -130,6 +130,21 @@ def test_invitation_token_is_single_use_and_bound_to_the_email(new_client):
     assert right.post("/api/v1/invitations/accept", json={"token": token}).status_code == 400
 
 
+def test_invitation_preview_names_the_organization_and_changes_nothing(new_client):
+    owner, org = org_with(new_client, "own7@example.com")
+    owner.post("/api/v1/organizations/current/invitations", json={"email": "peek@example.com", "role": "VIEWER"})
+    token = last_token("peek@example.com", "accept-invitation")
+    assert new_client().post("/api/v1/invitations/preview", json={"token": token}).status_code == 401
+    other = signed_in(new_client, "other7@example.com")
+    r = other.post("/api/v1/invitations/preview", json={"token": token})
+    assert r.status_code == 200 and r.json()["for_you"] is False
+    invitee = signed_in(new_client, "peek@example.com")
+    r = invitee.post("/api/v1/invitations/preview", json={"token": token}).json()
+    assert (r["organization_name"], r["role"], r["for_you"]) == (org["name"], "VIEWER", True)
+    assert invitee.get("/api/v1/auth/me").json()["memberships"] == []      # preview did not join
+    assert invitee.post("/api/v1/invitations/preview", json={"token": "x" * 43}).status_code == 400
+
+
 def test_expired_and_revoked_invitations_are_refused(new_client, db):
     owner, _ = org_with(new_client, "own3@example.com")
     owner.post("/api/v1/organizations/current/invitations", json={"email": "late@example.com", "role": "VIEWER"})

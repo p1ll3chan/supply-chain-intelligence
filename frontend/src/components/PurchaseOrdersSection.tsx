@@ -129,7 +129,7 @@ export function PurchaseOrdersSection() {
                         <td className="cell-strong">
                           {componentNames[po.component_id] ?? `Component #${po.component_id}`}
                         </td>
-                        <td className="cell-muted">Supplier #{po.supplier_id}</td>
+                        <td className="cell-muted">{po.supplier_name ?? `Supplier #${po.supplier_id}`}</td>
                         <td className="num">{formatNumber(po.quantity)}</td>
                         <td className="num">{formatMoney(po.total_value, po.currency)}</td>
                         <td>

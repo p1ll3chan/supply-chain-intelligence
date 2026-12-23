@@ -367,6 +367,7 @@ class TestRetrieval:
         response = client.get(f"/api/v1/purchase-orders/{po_id}")
         assert response.status_code == 200
         assert response.json()["id"] == po_id
+        assert response.json()["supplier_name"] == "Get Supplier"
 
     def test_list_purchase_orders(self, client: TestClient, db: Session):
         """Test listing all purchase orders."""

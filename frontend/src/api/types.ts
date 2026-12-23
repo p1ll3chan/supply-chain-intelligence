@@ -54,6 +54,7 @@ export interface PurchaseOrder {
   updated_at: string | null
   /** Currency of the supplier's quotation */
   currency?: string
+  supplier_name?: string | null
 }
 
 export interface PredictionResponse {
@@ -291,4 +292,100 @@ export interface ProcurementDocument {
   status: string
   title: string
   content: string
+}
+
+// --- Accounts and organizations ---------------------------------------------------------------
+
+export interface AccountUser {
+  id: number
+  email: string
+  full_name: string | null
+  email_verified: boolean
+  created_at: string
+}
+
+export interface Membership {
+  organization_id: number
+  organization_name: string
+  organization_slug: string
+  role: string
+  organization_status: string
+}
+
+export interface Me {
+  user: AccountUser
+  memberships: Membership[]
+  active_organization_id: number | null
+}
+
+export interface OrganizationInput {
+  name: string
+  country: string | null
+  default_currency: string | null
+  timezone: string | null
+  measurement_system: string | null
+  tax_jurisdiction: string | null
+}
+
+export interface CurrentOrganization {
+  id: number
+  name: string
+  slug: string
+  country: string | null
+  default_currency: string
+  timezone: string
+  measurement_system: string
+  tax_jurisdiction: string | null
+  plan: string
+  status: string
+  created_at: string
+  updated_at: string
+  role: string
+  permissions: string[]
+}
+
+export interface Member {
+  membership_id: number
+  user_id: number
+  email: string
+  full_name: string | null
+  role: string
+  joined_at: string
+}
+
+export interface Invitation {
+  id: number
+  email: string
+  role: string
+  expires_at: string
+  created_at: string
+}
+
+export interface AccountSession {
+  id: number
+  created_at: string
+  last_seen_at: string
+  expires_at: string
+  ip_address: string | null
+  user_agent: string | null
+  current: boolean
+}
+
+export interface AuditEntry {
+  id: number
+  action: string
+  actor_user_id: number | null
+  entity_type: string | null
+  entity_id: string | null
+  details: Record<string, unknown> | null
+  ip_address: string | null
+  created_at: string
+}
+
+export interface InvitationPreview {
+  organization_name: string
+  role: string
+  email: string
+  for_you: boolean
+  expires_at: string
 }

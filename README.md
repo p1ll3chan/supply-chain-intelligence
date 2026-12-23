@@ -44,9 +44,19 @@ npm run dev
 ```
 
 `.env.example` points `DATABASE_URL` at the Docker Postgres service. For a plain local run, set
-`DATABASE_URL=sqlite:///./dev.db` in `.env`. New columns are added to an existing database
-automatically at startup, so you do not need to delete it after pulling changes. (Columns are only
-ever added; renames or type changes still need a migration.)
+`DATABASE_URL=sqlite:///./dev.db` in `.env`. In development the database is migrated to the
+latest schema at startup (see [docs/DATABASE_MIGRATIONS.md](docs/DATABASE_MIGRATIONS.md)), keeping
+existing data: it is assigned to one organization named by `INITIAL_ORGANIZATION_NAME`.
+
+Open http://localhost:3000 and create an account. With the default `EMAIL_BACKEND=log`, emails
+are printed in the backend's output instead of sent: open the confirmation link from there, sign
+in, and set up your company's workspace. To get into an organization that has no members yet
+(your existing data, or the demo), print an invitation link for yourself:
+
+```bash
+cd backend
+python scripts/invite_member.py <organization-slug> you@example.com
+```
 
 Or run everything (Postgres, backend, frontend) with Docker:
 
@@ -63,7 +73,10 @@ a delivery stalled on the road) goes into a separate `demo.db`, leaving your dat
 cd backend
 DATABASE_URL=sqlite:///./demo.db OPENAI_API_KEY= TAVILY_API_KEY= python scripts/seed_demo.py
 DATABASE_URL=sqlite:///./demo.db uvicorn app.main:app --reload --port 8000
+DATABASE_URL=sqlite:///./demo.db python scripts/invite_member.py asha-garments-demo you@example.com
 ```
+
+Then sign up (or sign in) with that address and open the printed invitation link.
 
 In the Claude Code desktop app the same is available as the `backend-demo` launch entry
 (`.claude/launch.json`), which also points the AI at a free model so sample data is all that ever
@@ -182,5 +195,7 @@ docs/
 - **Fleetbase webhooks need a public URL.** Locally, auto-sync polling covers for them.
 - **The GST table covers a few HSN headings only**; check rates with your accountant before
   relying on generated purchase orders.
-- No authentication or user accounts; single company.
-- `npm run build` stops on a type error in `frontend/vite.config.ts`; `npx vite build` builds fine.
+- **Accounts are email and password only.** No Google or Microsoft sign-in and no two-factor
+  authentication yet.
+- **One Fleetbase account for every organization**, and the arrival-forecast model is shared
+  (see [docs/MULTI_TENANCY.md](docs/MULTI_TENANCY.md)).

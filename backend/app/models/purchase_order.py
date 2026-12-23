@@ -43,5 +43,10 @@ class PurchaseOrder(TenantOwned, Base):
     def currency(self) -> str:
         """Prices on a PO are in the currency the supplier quoted."""
         return (self.quotation.currency if self.quotation is not None else None) or "USD"
+
+    @property
+    def supplier_name(self):
+        """Shown next to the PO; loaded through the tenant-scoped relationship."""
+        return self.supplier.supplier_name if self.supplier is not None else None
     events = relationship("SupplyChainEvent", back_populates="purchase_order")
     prediction_history = relationship("PredictionHistory", back_populates="purchase_order")

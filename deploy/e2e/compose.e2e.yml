@@ -1,0 +1,23 @@
+# Overlay for the end-to-end check: a local mail catcher (Mailpit) as the SMTP server, so
+# verification and invitation emails are really sent and the check can read them.
+#   docker compose -f deploy/compose.prod.yml -f deploy/e2e/compose.e2e.yml --env-file ... up -d --wait
+# Never use this overlay on a real deployment.
+services:
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAIL_UI_PORT:-18025}:8025"
+    networks: [internal]
+
+  api: &smtp
+    environment:
+      EMAIL_BACKEND: smtp
+      EMAIL_FROM: "Supply Chain Intelligence <no-reply@e2e.test>"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_STARTTLS: "false"
+    depends_on:
+      mailpit: { condition: service_started }
+
+  worker: *smtp

@@ -2,7 +2,6 @@
 import re
 from datetime import datetime
 from typing import List, Optional
-from zoneinfo import available_timezones
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -10,7 +9,6 @@ from app.auth.tokens import UTCDateTime
 from app.models.tenancy import Role
 
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
-_TIMEZONES = available_timezones()
 
 
 def _email(v: str) -> str:
@@ -138,9 +136,8 @@ class _OrgFields(BaseModel):
     @field_validator("timezone")
     @classmethod
     def _tz(cls, v):
-        if v is not None and v not in _TIMEZONES:
-            raise ValueError("Use an IANA time zone, e.g. Asia/Kolkata or Europe/Berlin.")
-        return v
+        from app.core.timezones import canonical
+        return None if v is None else canonical(v)
 
     @field_validator("tax_jurisdiction")
     @classmethod

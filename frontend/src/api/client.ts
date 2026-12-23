@@ -6,7 +6,7 @@ import type {
   PredictionResponse,
   SupplyChainEvent,
   PredictionHistoryEntry,
-  InventoryRiskResponse,
+  InventoryRiskResponse, StockLevels,
   IntelligenceReport,
   DeliveriesResponse,
   DeliveryActionResult,
@@ -139,6 +139,9 @@ async function failure(res: Response, fallback: string): Promise<ApiError> {
   const body = await res.json().catch(() => ({ detail: res.statusText }))
   const detail = typeof body.detail === 'string' ? body.detail
     : Array.isArray(body.detail) ? body.detail.map((d: { msg?: string }) => d.msg?.replace(/^Value error, /, '')).filter(Boolean).join('; ')
+    // {message, problems}: e.g. a password that is too weak, with the reasons
+    : body.detail && typeof body.detail.message === 'string'
+      ? [body.detail.message, ...(Array.isArray(body.detail.problems) ? body.detail.problems : [])].join(' ')
     : ''
   if (res.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
   return new ApiError(detail || `${fallback}: ${res.status}`, res.status)
@@ -231,6 +234,9 @@ export const api = {
   // Inventory Risk
   getInventoryRisk: (poId: number) =>
     request<InventoryRiskResponse>(`/purchase-orders/${poId}/inventory-risk`),
+  getStockLevels: (componentId: number) => request<StockLevels>(`/components/${componentId}/inventory`),
+  setStockLevels: (componentId: number, levels: StockLevels) =>
+    request<StockLevels>(`/components/${componentId}/inventory`, { method: 'PUT', body: JSON.stringify(levels) }),
 
   // Deliveries (Fleetbase runs dispatch, drivers and GPS underneath)
   getDeliveries: () => request<DeliveriesResponse>('/deliveries'),

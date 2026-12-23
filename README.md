@@ -159,7 +159,7 @@ active state. Only DRAFT or CANCELLED orders can be deleted.
 ## Testing
 
 ```bash
-cd backend && python -m pytest        # 470 tests on SQLite (9 need Postgres or Redis)
+cd backend && python -m pytest        # 473 tests on SQLite (9 need Postgres or Redis)
 cd frontend && npm run lint && npx vitest run && npm run build
 ```
 
@@ -210,14 +210,18 @@ docs/
 | Running in staging and production, CI/CD | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | Backups and restores | [docs/BACKUP_AND_RECOVERY.md](docs/BACKUP_AND_RECOVERY.md) |
 | Security controls and known gaps | [docs/SECURITY.md](docs/SECURITY.md) |
+| Definition of done, checked with two organizations | [docs/VERIFICATION.md](docs/VERIFICATION.md) |
 | Jobs, storage, logs, metrics, health | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
 | Fleetbase delivery integration | [docs/FLEETBASE.md](docs/FLEETBASE.md) |
 
 ## Known limitations
 
 - **Arrival forecasts are trained on synthetic data** and are not reliable for real trips yet.
-- **Emails are not delivered.** Approved messages are recorded in the app's outbox; no email
-  service is connected.
+- **Supplier emails are not delivered.** Approved messages are recorded in the app's outbox.
+  Account emails (verification, invitations, notifications) go out by SMTP when it is configured;
+  this has been checked with a local mail catcher, not yet a real mail service.
+- **No reorder-quantity (ROQ) feature.** Supplier recommendations and stock-out forecasts exist;
+  suggested order quantities do not.
 - **No ordering on supplier websites.** Orders go out by email.
 - **Fleetbase webhooks need a public URL.** Locally, auto-sync polling covers for them.
 - **Online payments have not been run against live Stripe or Razorpay.** Checkout and webhook

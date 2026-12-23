@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { api } from './client'
+import { api, authApi } from './client'
 
 const mockFetch = vi.fn()
 vi.stubGlobal('fetch', mockFetch)
@@ -94,5 +94,17 @@ describe('API Client', () => {
     await expect(api.getComponents()).rejects.toMatchObject({ status: 403 })
     expect(expired).toHaveBeenCalledTimes(1)
     window.removeEventListener('sci:session-expired', expired)
+  })
+
+  it('shows the reasons when the API explains a refusal', async () => {
+    mockFetch.mockReturnValue(jsonResponse(
+      { detail: { message: 'Choose a stronger password.', problems: ["Don't include your email address."] } }, 422))
+    await expect(authApi.register('erin@example.com', 'erin-erin-erin', 'Erin')).rejects.toThrow(
+      "Choose a stronger password. Don't include your email address.")
+  })
+
+  it('shows validation messages without the framework prefix', async () => {
+    mockFetch.mockReturnValue(jsonResponse({ detail: [{ msg: 'Value error, Scoring weights must add up to 100.' }] }, 422))
+    await expect(authApi.preferences()).rejects.toThrow(/^Scoring weights must add up to 100\.$/)
   })
 })

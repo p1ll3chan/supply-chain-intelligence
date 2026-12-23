@@ -36,9 +36,10 @@ or TLS certificate has been set up.
 | `deploy/app.env.example` | Application settings (email, storage, AI, payments) |
 | `deploy/postgres/10-roles.sh` | Creates the two database roles on first start |
 | `deploy/deploy.sh` | Back up, pull, migrate, restart, wait for health |
-| `deploy/smoke-test.sh` | End-to-end check of a running stack |
+| `deploy/smoke-test.sh` | Quick check of a running stack, safe on staging |
+| `deploy/e2e/` | Two-organization walk-through of the definition of done, with a mail catcher; throwaway stacks only ([VERIFICATION.md](VERIFICATION.md)) |
 | `deploy/scripts/` | Backup, restore, compare, restore drill (BACKUP_AND_RECOVERY.md) |
-| `.github/workflows/ci.yml` | Tests, image builds, smoke test, restore drill; publishes images from `main` |
+| `.github/workflows/ci.yml` | Tests, image builds, smoke test, two-organization check, restore drill; publishes images from `main` |
 | `.github/workflows/deploy.yml` | Manual deploy of a published tag to staging or production |
 | `docker-compose.yml` | Development only (source mounted, auto-reload, dev passwords) |
 

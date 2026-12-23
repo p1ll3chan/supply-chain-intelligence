@@ -16,6 +16,7 @@ const mockGetSupplierRanking = vi.mocked(client.api.getSupplierRanking)
 /** A signed-in owner of one organization, so the workspace renders. */
 function signIn() {
   vi.mocked(client.authApi.notifications).mockResolvedValue({ unread: 0, items: [] })
+  vi.mocked(client.api.getStockLevels).mockResolvedValue({ current_stock: 5000, reserved_stock: 500, safety_stock: 1000, daily_consumption: 100 })
   vi.mocked(client.authApi.me).mockResolvedValue({
     user: { id: 1, email: 'owner@example.com', full_name: 'Asha Rao', email_verified: true, created_at: '2026-01-01' },
     memberships: [{ organization_id: 1, organization_name: 'Asha Garments', organization_slug: 'asha', role: 'OWNER', organization_status: 'active' }],

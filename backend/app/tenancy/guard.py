@@ -24,6 +24,7 @@ PUBLIC = "public"   # no session; the handler authenticates the caller itself (s
 ROUTE_PERMISSIONS: dict[tuple[str, str], str] = {
     # Components / BOM
     ("POST", "/components/import"): Perm.BOM_MANAGE,
+    ("PUT", "/components/{component_id}/inventory"): Perm.INVENTORY_MANAGE,
     # Plan and payments: owners and admins with billing rights; webhooks prove themselves by signature
     ("GET", "/billing"): Perm.ORG_VIEW,
     ("GET", "/billing/ai-usage"): Perm.ORG_VIEW,

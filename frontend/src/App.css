@@ -1073,3 +1073,5 @@ a.btn { text-decoration: none; }
 .checkbox-row input { margin-top: 2px; }
 .rate-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; align-items: end; margin-top: 14px; }
 .rate-form .btn { height: 38px; }
+.stock-form { align-items: start; }
+.stock-form .btn { grid-column: 1 / -1; justify-self: start; }

@@ -234,3 +234,15 @@ describe('notifications', () => {
     expect(window.location.hash).toBe('#orders')
   })
 })
+
+describe('time zone names', () => {
+  it('uses the current name when the browser reports an old one', async () => {
+    const { browserDefaults, currentZoneName } = await import('./OrganizationForm')
+    expect(currentZoneName('Asia/Calcutta')).toBe('Asia/Kolkata')
+    expect(currentZoneName('Europe/Berlin')).toBe('Europe/Berlin')
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue(
+      { timeZone: 'Asia/Calcutta' } as Intl.ResolvedDateTimeFormatOptions)
+    expect(browserDefaults().timezone).toBe('Asia/Kolkata')
+    spy.mockRestore()
+  })
+})

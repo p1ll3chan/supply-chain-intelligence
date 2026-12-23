@@ -20,6 +20,19 @@ const CURRENCY_BY_COUNTRY: Record<string, string> = {
 
 const IMPERIAL = new Set(['US', 'LR', 'MM'])
 
+/** Old zone names browsers still report (CLDR), and their current names; the server stores the current one. */
+const LEGACY_ZONES: Record<string, string> = {
+  'Africa/Asmera': 'Africa/Asmara', 'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Catamarca': 'America/Argentina/Catamarca', 'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Godthab': 'America/Nuuk', 'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Jujuy': 'America/Argentina/Jujuy', 'America/Louisville': 'America/Kentucky/Louisville',
+  'America/Mendoza': 'America/Argentina/Mendoza', 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon', 'Asia/Saigon': 'Asia/Ho_Chi_Minh', 'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Europe/Kiev': 'Europe/Kyiv', 'Pacific/Enderbury': 'Pacific/Kanton', 'Pacific/Ponape': 'Pacific/Pohnpei',
+  'Pacific/Truk': 'Pacific/Chuuk',
+}
+export const currentZoneName = (zone: string) => LEGACY_ZONES[zone] ?? zone
+
 function supported(kind: 'currency' | 'timeZone', fallback: string[]): string[] {
   const intl = Intl as unknown as { supportedValuesOf?: (k: string) => string[] }
   try {
@@ -36,7 +49,7 @@ export function browserDefaults(): Omit<OrganizationInput, 'name'> {
   return {
     country: country || null,
     default_currency: CURRENCY_BY_COUNTRY[country] ?? 'USD',
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    timezone: currentZoneName(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
     measurement_system: IMPERIAL.has(country) ? 'imperial' : 'metric',
     tax_jurisdiction: null,
   }
@@ -63,7 +76,7 @@ export function OrganizationForm({
     return values.default_currency && !list.includes(values.default_currency) ? [values.default_currency, ...list] : list
   }, [values.default_currency])
   const zones = useMemo(() => {
-    const list = supported('timeZone', ['UTC'])
+    const list = [...new Set(supported('timeZone', ['UTC']).map(currentZoneName))].sort()
     return values.timezone && !list.includes(values.timezone) ? [values.timezone, ...list] : list
   }, [values.timezone])
 

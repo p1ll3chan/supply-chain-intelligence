@@ -137,3 +137,42 @@ class TestComponentImport:
         response_single = client.get(f"/api/v1/components/{comp_id}")
         assert response_single.status_code == 200
         assert response_single.json()["quantity_required"] == 300
+
+
+# --- stock levels ------------------------------------------------------------------------------
+
+def _component(db):
+    from datetime import date
+    from app.models.component import Component
+    c = Component(component_name="Gear", component_category="x", quantity_required=10, unit="pcs",
+                  required_date=date(2027, 1, 1))
+    db.add(c)
+    db.commit()
+    return c
+
+
+def test_stock_levels_can_be_recorded_and_updated(client, db):
+    comp = _component(db)
+    assert client.get(f"/api/v1/components/{comp.id}/inventory").status_code == 404
+    body = {"current_stock": 1000, "reserved_stock": 200, "safety_stock": 100, "daily_consumption": 20}
+    r = client.put(f"/api/v1/components/{comp.id}/inventory", json=body)
+    assert r.status_code == 200 and r.json() == {**body, "component_id": comp.id}
+    r = client.put(f"/api/v1/components/{comp.id}/inventory", json={**body, "current_stock": 500})
+    assert client.get(f"/api/v1/components/{comp.id}/inventory").json()["current_stock"] == 500
+    assert client.put(f"/api/v1/components/{comp.id}/inventory",
+                      json={**body, "reserved_stock": 2000}).status_code == 422
+    assert client.put("/api/v1/components/999999/inventory", json=body).status_code == 404
+
+
+def test_only_inventory_roles_change_stock_levels(client, db, tenant):
+    from app.models.tenancy import Role
+    from tests.test_tenant_isolation import member_client
+    comp = _component(db)
+    body = {"current_stock": 10}
+    officer = member_client(tenant["organization_id"], "officer@example.com", Role.PROCUREMENT_OFFICER)
+    inventory = member_client(tenant["organization_id"], "stock@example.com", Role.INVENTORY_MANAGER)
+    assert officer.put(f"/api/v1/components/{comp.id}/inventory", json=body).status_code == 403
+    assert inventory.put(f"/api/v1/components/{comp.id}/inventory", json=body).status_code == 200
+    assert officer.get(f"/api/v1/components/{comp.id}/inventory").status_code == 200
+    officer.close()
+    inventory.close()

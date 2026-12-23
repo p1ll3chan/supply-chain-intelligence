@@ -2,9 +2,13 @@ from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Request
 from sqlalchemy.orm import Session
 from typing import List, Dict, Any
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from app.core.config import get_settings
 from app.database.session import get_db
 from app.models.component import Component
+from app.models.inventory import InventoryProfile
+from app.services import audit
 from app.schemas.component import ComponentResponse, ComponentCreate
 from app.services.excel_parser import parse_components_excel
 from app.storage import StorageError, discard, save_file
@@ -85,3 +89,53 @@ def get_component(id: int, db: Session = Depends(get_db)):
     if not component:
         raise HTTPException(status_code=404, detail="Component not found")
     return component
+
+
+# --- stock levels (used by inventory-risk predictions) -----------------------------------------
+
+class InventoryIn(BaseModel):
+    current_stock: float = Field(ge=0)
+    reserved_stock: float = Field(default=0, ge=0)
+    safety_stock: float = Field(default=0, ge=0)
+    daily_consumption: float = Field(default=0, ge=0)
+
+
+class InventoryOut(InventoryIn):
+    model_config = ConfigDict(from_attributes=True)
+    component_id: int
+
+
+def _component_or_404(db: Session, component_id: int) -> Component:
+    component = db.get(Component, component_id)
+    if component is None:
+        raise HTTPException(status_code=404, detail="Component not found")
+    return component
+
+
+@router.get("/{component_id}/inventory", response_model=InventoryOut)
+def get_inventory(component_id: int, db: Session = Depends(get_db)):
+    _component_or_404(db, component_id)
+    profile = db.query(InventoryProfile).filter(InventoryProfile.component_id == component_id).first()
+    if profile is None:
+        raise HTTPException(status_code=404, detail="No stock levels recorded for this component yet.")
+    return profile
+
+
+@router.put("/{component_id}/inventory", response_model=InventoryOut)
+def set_inventory(component_id: int, body: InventoryIn, request: Request, db: Session = Depends(get_db)):
+    """Record stock levels for a component; inventory-risk predictions use them."""
+    _component_or_404(db, component_id)
+    if body.reserved_stock > body.current_stock:
+        raise HTTPException(status_code=422, detail="Reserved stock can't exceed current stock.")
+    profile = db.query(InventoryProfile).filter(InventoryProfile.component_id == component_id).first()
+    if profile is None:
+        profile = InventoryProfile(component_id=component_id)
+        db.add(profile)
+    for field, value in body.model_dump().items():
+        setattr(profile, field, value)
+    ctx = request.state.org
+    audit.record(db, "inventory.updated", organization_id=ctx.organization.id, actor_user_id=ctx.user.id,
+                 entity_type="component", entity_id=component_id, details=body.model_dump(), request=request)
+    db.commit()
+    db.refresh(profile)
+    return profile

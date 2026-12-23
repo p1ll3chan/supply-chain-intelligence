@@ -65,6 +65,20 @@ def db():
 
 # --- organizations ---------------------------------------------------------------------------
 
+def test_old_zone_names_from_browsers_are_stored_by_current_name(new_client, monkeypatch):
+    """Chrome reports India as "Asia/Calcutta"; slim server images don't have that name at all."""
+    from app.core import timezones
+    monkeypatch.setattr(timezones, "AVAILABLE", timezones.AVAILABLE - set(timezones.LEGACY))
+    c = signed_in(new_client, "zones@example.com")
+    r = c.post("/api/v1/organizations", json={"name": "Zone Co", "country": "IN", "default_currency": "INR",
+                                              "timezone": "Asia/Calcutta"})
+    assert r.status_code == 201, r.text
+    assert r.json()["timezone"] == "Asia/Kolkata"
+    r = c.patch("/api/v1/organizations/current", json={"timezone": "Asia/Saigon"})
+    assert r.status_code == 200 and r.json()["timezone"] == "Asia/Ho_Chi_Minh"
+    assert c.patch("/api/v1/organizations/current", json={"timezone": "Mars/Olympus"}).status_code == 422
+
+
 def test_create_organization_makes_creator_owner(new_client):
     c, org = org_with(new_client, "founder@example.com")
     assert org["role"] == Role.OWNER and set(org["permissions"]) == set(ROLE_PERMISSIONS[Role.OWNER])

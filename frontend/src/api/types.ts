@@ -105,6 +105,13 @@ export interface PredictionHistoryEntry {
   created_at: string
 }
 
+export interface StockLevels {
+  current_stock: number
+  reserved_stock: number
+  safety_stock: number
+  daily_consumption: number
+}
+
 export interface InventoryRiskResponse {
   purchase_order_id: number
   po_number: string

@@ -13,8 +13,31 @@ const mockGetPredictionHistory = vi.mocked(client.api.getPredictionHistory)
 const mockGetInventoryRisk = vi.mocked(client.api.getInventoryRisk)
 const mockGetSupplierRanking = vi.mocked(client.api.getSupplierRanking)
 
+/** A signed-in owner of one organization, so the workspace renders. */
+function signIn() {
+  vi.mocked(client.authApi.notifications).mockResolvedValue({ unread: 0, items: [] })
+  vi.mocked(client.api.getStockLevels).mockResolvedValue({ current_stock: 5000, reserved_stock: 500, safety_stock: 1000, daily_consumption: 100 })
+  vi.mocked(client.authApi.me).mockResolvedValue({
+    user: { id: 1, email: 'owner@example.com', full_name: 'Asha Rao', email_verified: true, created_at: '2026-01-01' },
+    memberships: [{ organization_id: 1, organization_name: 'Asha Garments', organization_slug: 'asha', role: 'OWNER', organization_status: 'active' }],
+    active_organization_id: 1,
+  })
+  vi.mocked(client.authApi.currentOrganization).mockResolvedValue({
+    id: 1, name: 'Asha Garments', slug: 'asha', country: 'IN', default_currency: 'INR', timezone: 'Asia/Kolkata',
+    measurement_system: 'metric', tax_jurisdiction: 'IN-KA', plan: 'free', status: 'active', created_at: '2026-01-01',
+    updated_at: '2026-01-01', role: 'OWNER', permissions: ['data.view', 'po.create', 'po.approve', 'members.manage'],
+  })
+}
+
+/** Render the app and wait until the signed-in workspace is on screen. */
+async function renderApp() {
+  render(<App />)
+  await screen.findByRole('tablist', { name: 'Sections' })
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
+  signIn()
   // The active tab lives in the URL hash; start every test on the default page
   window.history.replaceState(null, '', '/')
   mockGetComponents.mockResolvedValue([
@@ -38,8 +61,8 @@ beforeEach(() => {
 })
 
 describe('App Dashboard', () => {
-  it('renders header and tabs', () => {
-    render(<App />)
+  it('renders header and tabs', async () => {
+    await renderApp()
     expect(screen.getByText('Supply Chain Intelligence System')).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /components/i })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /supplier intelligence/i })).toBeInTheDocument()
@@ -49,7 +72,7 @@ describe('App Dashboard', () => {
   })
 
   it('shows components on initial load', async () => {
-    render(<App />)
+    await renderApp()
     await waitFor(() => {
       expect(screen.getByRole('cell', { name: 'MCU-X1' })).toBeInTheDocument()
     })
@@ -58,21 +81,21 @@ describe('App Dashboard', () => {
 
   it('keeps the active tab in the URL hash', async () => {
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
     await user.click(screen.getByRole('tab', { name: /inventory risk/i }))
     expect(window.location.hash).toBe('#risk')
     expect(screen.getByRole('tab', { name: /inventory risk/i })).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('shows loading state', () => {
+  it('shows loading state', async () => {
     mockGetComponents.mockReturnValue(new Promise(() => {}))
-    render(<App />)
+    await renderApp()
     expect(screen.getByText('Loading...')).toBeInTheDocument()
   })
 
   it('shows error state with retry', async () => {
     mockGetComponents.mockRejectedValue(new Error('Network error'))
-    render(<App />)
+    await renderApp()
     await waitFor(() => {
       expect(screen.getByText('Network error')).toBeInTheDocument()
     })
@@ -81,7 +104,7 @@ describe('App Dashboard', () => {
 
   it('navigates to Purchase Orders tab', async () => {
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
 
     await user.click(screen.getByRole('tab', { name: /purchase orders/i }))
     await waitFor(() => {
@@ -91,7 +114,7 @@ describe('App Dashboard', () => {
 
   it('navigates to Arrival Prediction tab and shows the first PO forecast', async () => {
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
 
     await user.click(screen.getByRole('tab', { name: /arrival prediction/i }))
 
@@ -108,7 +131,7 @@ describe('App Dashboard', () => {
 
   it('navigates to Inventory Risk tab and shows risk data', async () => {
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
 
     await user.click(screen.getByRole('tab', { name: /inventory risk/i }))
 
@@ -123,7 +146,7 @@ describe('App Dashboard', () => {
 
   it('displays backend data consistently across tabs', async () => {
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
 
     // Components tab shows component
     await waitFor(() => {
@@ -140,7 +163,7 @@ describe('App Dashboard', () => {
 
   it('asks for confirmation before placing an order', async () => {
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
 
     await user.click(screen.getByRole('tab', { name: /supplier intelligence/i }))
     const orderButton = await screen.findByRole('button', { name: 'Order from Acme Corp' })

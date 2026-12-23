@@ -2,6 +2,7 @@ from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON, Text
 from sqlalchemy.sql import func
 import enum
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
 
 class DocumentType(str, enum.Enum):
@@ -19,7 +20,7 @@ class DocumentStatus(str, enum.Enum):
     REJECTED = "REJECTED"
 
 
-class ProcurementDocument(Base):
+class ProcurementDocument(TenantOwned, Base):
     """Paperwork generated for a supplier relationship (RFQ letter, NDA, agreement, PO)."""
     __tablename__ = "procurement_documents"
 
@@ -61,7 +62,7 @@ class MessageStatus(str, enum.Enum):
     FAILED = "FAILED"
 
 
-class CommunicationMessage(Base):
+class CommunicationMessage(TenantOwned, Base):
     """One message in the buyer <-> supplier thread. Outbound messages start as DRAFT."""
     __tablename__ = "communication_messages"
 
@@ -82,7 +83,7 @@ class CommunicationMessage(Base):
     sent_at = Column(DateTime(timezone=True), nullable=True)
 
 
-class AgentRun(Base):
+class AgentRun(TenantOwned, Base):
     """Audit trail of one agent task: the goal, every tool call, and the outcome."""
     __tablename__ = "agent_runs"
 

@@ -8,6 +8,7 @@ from app.models.supplier import Supplier
 from app.models.score import SupplierScore
 from app.schemas.scoring import ScoringWeights, ScoredSupplier, RankedSupplier
 from app.services.scoring import score_suppliers_for_component
+from app.tenancy import preferences
 
 router = APIRouter(prefix="/components", tags=["Scoring"])
 
@@ -26,7 +27,7 @@ def score_suppliers(component_id: int, weights_in: ScoringWeights, db: Session =
         results = score_suppliers_for_component(
             db=db,
             component_id=component_id,
-            weights=weights_in.weights,
+            weights=weights_in.weights or preferences.of(db).scoring_weights,
         )
         return results
     except Exception as e:

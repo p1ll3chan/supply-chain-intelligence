@@ -47,6 +47,11 @@ def get_prediction(po_id: int, db: Session = Depends(get_db)):
             detail=f"Cannot predict for {po.status.value} orders."
         )
 
+    # Plans with delivery predictions are unlimited; others have a monthly allowance
+    from app import billing
+    if "delivery_predictions" not in billing.current_plan(db).features:
+        billing.consume(db, "predictions_per_month")
+        db.commit()
     try:
         prediction = predict_inventory_arrival(db, po)
         return prediction

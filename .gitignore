@@ -46,3 +46,13 @@ backend/app/ml/models/*.pkl
 
 # Logs
 *.log
+
+# Local file storage (STORAGE_BACKEND=local)
+backend/storage/
+
+# Deployment secrets and local backups
+deploy/.env.production
+deploy/.env.staging
+deploy/app.env
+deploy/app.*.env
+deploy/backups/

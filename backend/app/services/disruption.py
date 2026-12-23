@@ -6,12 +6,15 @@ delay and the stock impact, then costs out the recovery options and ranks them.
 All money figures are rough planning estimates in the PO's currency, not quotes.
 """
 import math
+from decimal import Decimal
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
 from app.models.inventory import InventoryProfile
+from app.core.money import to_decimal
+from app.tenancy import preferences
 from app.models.purchase_order import PurchaseOrder, POStatus
 from app.models.shipment import Shipment, ShipmentStatus, TransportMode
 from app.models.supply_chain_event import PredictionHistory
@@ -19,9 +22,9 @@ from app.models.supplier import SupplierComponent
 from app.services.recommendation import _best_listing, _latest_quote
 from app.services.tracking import KM_PER_DAY, tracking_summary
 
-EXPRESS_ROAD_PREMIUM = 0.04      # share of PO value
-AIR_FREIGHT_PREMIUM = 0.15
-EMERGENCY_BUY_PREMIUM = 0.10     # spot-buy markup on top of the alternate supplier's price
+EXPRESS_ROAD_PREMIUM = Decimal("0.04")      # share of PO value
+AIR_FREIGHT_PREMIUM = Decimal("0.15")
+EMERGENCY_BUY_PREMIUM = Decimal("0.10")     # spot-buy markup on top of the alternate supplier's price
 
 
 def _utc(dt):
@@ -80,7 +83,7 @@ def assess_disruption(db: Session, po_id: int, now: Optional[datetime] = None) -
         }
 
     stalled = bool(tracking and tracking["status"] == ShipmentStatus.STALLED.value)
-    severity = _severity(delay_days, delay_probability, stock, stalled)
+    severity = _severity(delay_days, delay_probability, stock, stalled, preferences.of(db).risk)
     options = _options(db, po, shipment, tracking, delay_days, stock, now) if severity != "none" else []
     return {
         "purchase_order_id": po.id,
@@ -99,14 +102,17 @@ def assess_disruption(db: Session, po_id: int, now: Optional[datetime] = None) -
     }
 
 
-def _severity(delay_days, delay_probability, stock, stalled=False) -> str:
+def _severity(delay_days, delay_probability, stock, stalled=False, risk=None) -> str:
+    """critical: production will run short; act: late beyond the organization's tolerance;
+    watch: stalled, slightly late, or likely to be late (its probability threshold)."""
+    risk = risk or preferences.RiskPreferences()
     if stock and stock["units_short"] > 0:
         return "critical"
-    if delay_days > 0:
+    if delay_days > risk.act_after_delay_days:
         return "act"
-    if stalled:
+    if stalled or delay_days > 0:
         return "watch"
-    if delay_probability is not None and delay_probability >= 0.6:
+    if delay_probability is not None and delay_probability >= risk.watch_delay_probability:
         return "watch"
     return "none"
 
@@ -120,7 +126,9 @@ EFFORT_RANK = {"low": 0, "medium": 1, "high": 2}
 
 def _option(action, title, detail, recovers_days, cost, feasible=True, needs=None) -> Dict[str, Any]:
     return {"action": action, "title": title, "detail": detail, "feasible": feasible,
-            "recovers_days": round(recovers_days, 1), "estimated_extra_cost": round(cost, 2),
+            "recovers_days": round(recovers_days, 1),
+            # estimated in the PO's currency, computed in Decimal
+            "estimated_extra_cost": float(round(to_decimal(cost), 2)),
             "effort": EFFORT[action], "requires_approval_from": needs or "procurement manager",
             "recommended": False}
 
@@ -174,13 +182,14 @@ def _options(db, po, shipment, tracking, delay_days, stock, now) -> List[Dict[st
             recovers = max(0.0, delay_days - max(0.0, alt_lead - days_to_required))
         gap_units = stock["units_short"] if stock and stock["units_short"] > 0 else None
         if gap_units:
-            cost = gap_units * (alt["unit_price"] or po.unit_price) * (1 + EMERGENCY_BUY_PREMIUM)
+            cost = to_decimal(gap_units) * (alt["unit_price"] or po.unit_price) * (1 + EMERGENCY_BUY_PREMIUM)
             opts.append(_option("SPLIT_ORDER_EMERGENCY_BUY", f"Emergency buy of {gap_units:.0f} units from {alt['supplier_name']}",
                                 f"Cover only the shortfall; keep the main order. Their lead time is ~{alt_lead:.0f} days "
                                 f"({alt['basis']}).", recovers, cost))
         dispatched = shipment is not None and shipment.status != ShipmentStatus.PENDING
-        extra = (((alt["unit_price"] or po.unit_price) - po.unit_price) * po.quantity)
-        price_note = (f" Their unit price is {abs(extra) / po.quantity:,.2f} lower, before any cancellation charges."
+        extra = (((alt["unit_price"] or po.unit_price) - po.unit_price) * to_decimal(po.quantity))
+        price_note = (f" Their unit price is {abs(extra) / to_decimal(po.quantity):,.2f} {po.currency} lower, "
+                      "before any cancellation charges."
                       if extra < 0 else "")
         if not dispatched:   # goods already on the road can't be re-sourced
             opts.append(_option("SWITCH_SUPPLIER", f"Re-source the full order from {alt['supplier_name']}",
@@ -234,12 +243,15 @@ def _best_alternate(db: Session, po: PurchaseOrder) -> Optional[Dict[str, Any]]:
     for link in links:
         quote = _latest_quote(db, link.supplier_id, po.component_id)
         if quote:
-            cand = {"lead_time_days": float(quote.lead_time_days), "unit_price": quote.price, "basis": "quoted"}
+            # prices in another currency can't be compared without a rate: leave the price out
+            cand = {"lead_time_days": float(quote.lead_time_days),
+                    "unit_price": quote.price if quote.currency == po.currency else None, "basis": "quoted"}
         else:
             listing = _best_listing(db, link.supplier_id, po.component)
             if not listing:
                 continue
-            cand = {"lead_time_days": 10.0, "unit_price": listing.price, "basis": "estimated from listing"}
+            cand = {"lead_time_days": 10.0, "unit_price": listing.price if listing.currency == po.currency else None,
+                    "basis": "estimated from listing"}
         cand.update(supplier_id=link.supplier_id, supplier_name=link.supplier.supplier_name)
         if best is None or (cand["lead_time_days"], cand["unit_price"] or math.inf) < \
                 (best["lead_time_days"], best["unit_price"] or math.inf):

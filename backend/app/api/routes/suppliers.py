@@ -1,3 +1,4 @@
+from app.billing import PlanLimitReached
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
@@ -25,6 +26,8 @@ def discover_suppliers_for_component(component_id: int, db: Session = Depends(ge
         return new_links
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except PlanLimitReached:
+        raise                                   # 402, handled app-wide
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Discovery failed: {str(e)}")
 

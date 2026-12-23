@@ -2,9 +2,10 @@ from sqlalchemy import Column, Integer, String, Text, ForeignKey, DateTime, JSON
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
 
-class Document(Base):
+class Document(TenantOwned, Base):
     __tablename__ = "documents"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -20,7 +21,7 @@ class Document(Base):
     chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan")
 
 
-class DocumentChunk(Base):
+class DocumentChunk(TenantOwned, Base):
     __tablename__ = "document_chunks"
 
     id = Column(Integer, primary_key=True, index=True)

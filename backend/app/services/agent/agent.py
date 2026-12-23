@@ -64,24 +64,31 @@ class OpenAIToolCallingLLM(ToolCallingLLM):
             max_tokens=2048,
             tools=[{"type": "function", "function": t} for t in tools],
         )
+        from app.services.ai_client import record_tokens
+        record_tokens(self, resp)
         msg = resp.choices[0].message
         calls = [{"id": c.id, "name": c.function.name, "arguments": json.loads(c.function.arguments or "{}")}
                  for c in (msg.tool_calls or [])]
         return {"content": msg.content, "tool_calls": calls}
 
 
-def default_llm() -> Optional[ToolCallingLLM]:
-    """OpenRouter's agent model if configured, else OpenAI, else None (built-in playbook)."""
+def default_llm(prefs=None) -> Optional[ToolCallingLLM]:
+    """OpenRouter's agent model if configured, else OpenAI, else None (built-in playbook).
+    An organization that turned AI off gets the playbook; one that chose a model gets it."""
     from app.services.ai_client import openrouter_client
-    routed = openrouter_client("agent")
+    if prefs is not None and not prefs.ai.enabled:
+        return None
+    routed = openrouter_client("agent", prefs.ai.agent_model if prefs is not None else None)
     if routed:
         return OpenAIToolCallingLLM(*routed)
     return OpenAIToolCallingLLM() if get_settings().OPENAI_API_KEY else None
 
 
 class ProcurementAgent:
-    def __init__(self, db: Session, llm: Optional[ToolCallingLLM] = None, max_steps: Optional[int] = None):
+    def __init__(self, db: Session, llm: Optional[ToolCallingLLM] = None, max_steps: Optional[int] = None,
+                 permissions: Optional[frozenset] = None):
         self.db = db
+        self.permissions = permissions   # the starting member's permissions; None = internal use
         self.llm = llm
         self.max_steps = max_steps or get_settings().AGENT_MAX_STEPS
 
@@ -121,7 +128,7 @@ class ProcurementAgent:
     # ---- shared ---------------------------------------------------------
     def _tool(self, run: AgentRun, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         try:
-            result = call_tool(self.db, name, args, run_id=run.id)
+            result = call_tool(self.db, name, args, run_id=run.id, permissions=self.permissions)
             ok = True
         except Exception as exc:
             self.db.rollback()

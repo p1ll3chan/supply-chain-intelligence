@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 from typing import List
 
@@ -62,21 +62,31 @@ def list_supplier_documents(supplier_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{supplier_id}/query", response_model=IntelligenceReport)
-def query_supplier_intelligence(supplier_id: int, query_in: RAGQuery, db: Session = Depends(get_db)):
+def query_supplier_intelligence(supplier_id: int, query_in: RAGQuery, request: Request, db: Session = Depends(get_db)):
     """
     Query supplier intelligence using RAG.
     Combines quantitative supplier data with relevant document context and live web intelligence.
     """
+    from app import billing
+    from app.services.rag import MockLLMProvider
+    billing.require_feature(db, "ai_supplier_intelligence")
+    provider = _report_llm(db)
+    if not isinstance(provider, MockLLMProvider):
+        billing.consume(db, "ai_requests_per_month")
+        db.commit()
+    from app.services import ai_usage
     try:
-        result = generate_supplier_intelligence(
-            db=db,
-            supplier_id=supplier_id,
-            query=query_in.query,
-            embedding_provider=embedding_provider,
-            llm_provider=llm_provider,
-            web_search_provider=web_search_provider,
-            top_k=query_in.top_k,
-        )
+        with ai_usage.logged(db, "supplier_report", provider, request.state.org.user.id,
+                             offline=isinstance(provider, MockLLMProvider)):
+            result = generate_supplier_intelligence(
+                db=db,
+                supplier_id=supplier_id,
+                query=query_in.query,
+                embedding_provider=embedding_provider,
+                llm_provider=provider,
+                web_search_provider=web_search_provider,
+                top_k=query_in.top_k,
+            )
         return result
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -106,3 +116,15 @@ def search_supplier_documents(
     )
 
     return {"results": results, "total": len(results)}
+
+
+def _report_llm(db: Session):
+    """The platform's report model, unless the organization turned AI off or chose another."""
+    from app.services.rag import MockLLMProvider
+    from app.tenancy import preferences
+    ai = preferences.of(db).ai
+    if not ai.enabled:
+        return MockLLMProvider()
+    if ai.report_model:
+        return get_llm_provider(model=ai.report_model)
+    return llm_provider

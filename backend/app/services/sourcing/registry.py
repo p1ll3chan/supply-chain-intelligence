@@ -51,6 +51,8 @@ def upsert_supplier(db: Session, data: Dict[str, Any]) -> Tuple[Supplier, bool]:
 
     existing = find_existing(db, data)
     if existing is None:
+        from app import billing
+        billing.check_count(db, "suppliers", db.query(Supplier).count())
         supplier = Supplier(**{k: v for k, v in data.items() if hasattr(Supplier, k)})
         if data.get("gstin") or data.get("udyam_number"):
             supplier.is_verified = True  # carries a government registration id
@@ -86,6 +88,7 @@ def add_listing(db: Session, supplier: Supplier, listing: Dict[str, Any]) -> Sup
                 SupplierListing.source == listing.get("source"))
         .first()
     )
+    listing = _clean_money(db, listing)
     if existing:
         for key in ("price", "price_unit", "moq", "moq_unit", "category", "hsn_code", "source_url"):
             if listing.get(key) is not None:
@@ -107,3 +110,18 @@ def import_records(db: Session, records: List[Dict[str, Any]]) -> Dict[str, int]
             listings += 1
     db.commit()
     return {"suppliers_created": created, "suppliers_merged": merged, "listings_upserted": listings}
+
+
+def _clean_money(db: Session, listing: dict) -> dict:
+    """Listings come from catalogues and imports: make the price exact and the currency a real
+    ISO 4217 code (unknown codes fall back to the organization's currency)."""
+    from app.core.money import CurrencyError, normalize_currency, to_decimal
+    from app.services.fx import org_currency
+    out = dict(listing)
+    if out.get("price") is not None:
+        out["price"] = to_decimal(out["price"])
+    try:
+        out["currency"] = normalize_currency(out.get("currency"))
+    except CurrencyError:
+        out["currency"] = org_currency(db)
+    return out

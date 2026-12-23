@@ -1,0 +1,52 @@
+# Deploy a published image tag to staging or production over SSH (docs/DEPLOYMENT.md).
+# Needs a GitHub environment per target with these secrets:
+#   DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS, DEPLOY_PATH
+# Give the production environment required reviewers so every production deploy is approved.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+      tag:
+        description: Image tag from CI (e.g. sha-abc1234)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 20
+    steps:
+      - name: Check configuration
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$KEY" ]; then
+            echo "::error::The '${{ inputs.environment }}' environment has no DEPLOY_HOST / DEPLOY_SSH_KEY secrets yet."
+            exit 1
+          fi
+      - name: SSH key
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Deploy
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          case "$TAG" in sha-[0-9a-f]*|main|v[0-9]*) ;; *) echo "::error::unexpected tag $TAG"; exit 1;; esac
+          ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+            "cd '${{ secrets.DEPLOY_PATH }}' && git pull --ff-only && deploy/deploy.sh '$TAG'"

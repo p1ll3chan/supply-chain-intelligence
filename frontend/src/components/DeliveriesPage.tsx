@@ -6,6 +6,7 @@ import { ErrorMessage } from './ErrorMessage'
 import { LoadingSpinner } from './LoadingSpinner'
 import { Badge, Card, EmptyState, PageHeader, ScoreBar, Stat, formatDate, formatNumber, type Tone } from './ui'
 import { AlertIcon, CheckIcon } from './icons'
+import { useSession } from '../auth/session'
 
 const REFRESH_MS = 15_000
 const WAREHOUSE_KEY = 'sci.lastDropoff'
@@ -62,6 +63,8 @@ function saveWarehouse(value: { name: string; latitude: string; longitude: strin
 
 // ------------------------------------------------------------------ page
 export function DeliveriesPage() {
+  // Shipments, drivers, dispatch and Fleetbase actions all need logistics.manage
+  const manage = useSession().can('logistics.manage')
   const [data, setData] = useState<DeliveriesResponse | null>(null)
   const [status, setStatus] = useState<FleetbaseStatus | null>(null)
   const [drivers, setDrivers] = useState<FleetDriver[]>([])
@@ -227,7 +230,7 @@ export function DeliveriesPage() {
           </div>
 
           {panel === 'deliveries' && (
-            <DeliveryList deliveries={deliveries} selectedId={selectedId} onSelect={setSelectedId} />
+            <DeliveryList deliveries={deliveries} selectedId={selectedId} onSelect={setSelectedId} manage={manage} />
           )}
           {panel === 'drivers' && (
             <DriversPanel
@@ -236,12 +239,14 @@ export function DeliveriesPage() {
               error={driversError}
               onFocus={setFocus}
               onAdded={loadDrivers}
+              manage={manage}
             />
           )}
           {panel === 'ready' && (
             <ReadyToShip
               pos={ready}
               active={shipPo}
+              manage={manage}
               onStart={(po) => {
                 setShipPo(po)
                 setPickMode(null)
@@ -279,7 +284,7 @@ export function DeliveriesPage() {
             </div>
           </Card>
 
-          {panel === 'ready' && shipPo ? (
+          {panel === 'ready' && shipPo && manage ? (
             <ShipForm
               po={shipPo}
               fleetbaseReady={!!status?.configured}
@@ -306,6 +311,7 @@ export function DeliveriesPage() {
               drivers={drivers}
               status={status}
               onChanged={load}
+              manage={manage}
             />
           ) : (
             deliveries.length > 0 && <p className="muted">Pick a delivery on the map or in the list for details.</p>
@@ -321,16 +327,20 @@ function DeliveryList({
   deliveries,
   selectedId,
   onSelect,
+  manage,
 }: {
   deliveries: Delivery[]
   selectedId: number | null
   onSelect: (id: number) => void
+  manage: boolean
 }) {
   if (deliveries.length === 0) {
     return (
       <EmptyState
         title="No deliveries yet"
-        description="Placed orders show up under Ready to ship. Set up their delivery there."
+        description={manage
+          ? 'Placed orders show up under Ready to ship. Set up their delivery there.'
+          : 'Placed orders show up under Ready to ship. Owners, admins and logistics managers set up their delivery.'}
       />
     )
   }
@@ -379,11 +389,13 @@ function DeliveryDetail({
   drivers,
   status,
   onChanged,
+  manage,
 }: {
   delivery: Delivery
   drivers: FleetDriver[]
   status: FleetbaseStatus | null
   onChanged: () => Promise<void>
+  manage: boolean
 }) {
   const t = d.tracking
   const s = STATUS[t.status]
@@ -414,8 +426,8 @@ function DeliveryDetail({
   }
 
   const fbStatus = (d.fleetbase_status ?? '').toLowerCase()
-  const canDispatch = onFleetbase && t.status !== 'ARRIVED' && ['', 'created', 'pending', 'scheduled'].includes(fbStatus)
-  const canFinish = onFleetbase && t.status !== 'ARRIVED' && !canDispatch
+  const canDispatch = manage && onFleetbase && t.status !== 'ARRIVED' && ['', 'created', 'pending', 'scheduled'].includes(fbStatus)
+  const canFinish = manage && onFleetbase && t.status !== 'ARRIVED' && !['', 'created', 'pending', 'scheduled'].includes(fbStatus)
 
   return (
     <Card
@@ -566,13 +578,15 @@ function DeliveryDetail({
             <span className="muted">
               Fleetbase status: <strong>{d.fleetbase_status ?? 'unknown'}</strong> · synced {ago(d.synced_at)}
             </span>
-            <button
-              className="btn btn-ghost btn-sm"
-              disabled={!!busy}
-              onClick={() => run('sync', () => api.syncDelivery(d.purchase_order_id), 'Synced.')}
-            >
-              {busy === 'sync' ? 'Syncing...' : 'Sync now'}
-            </button>
+            {manage && (
+              <button
+                className="btn btn-ghost btn-sm"
+                disabled={!!busy}
+                onClick={() => run('sync', () => api.syncDelivery(d.purchase_order_id), 'Synced.')}
+              >
+                {busy === 'sync' ? 'Syncing...' : 'Sync now'}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -595,12 +609,14 @@ function DriversPanel({
   error,
   onFocus,
   onAdded,
+  manage,
 }: {
   configured: boolean
   drivers: FleetDriver[]
   error: string | null
   onFocus: (p: GeoPoint) => void
   onAdded: () => Promise<void>
+  manage: boolean
 }) {
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
@@ -632,7 +648,12 @@ function DriversPanel({
     <div className="drivers-panel">
       {error && <ErrorMessage message={error} />}
       {drivers.length === 0 ? (
-        <EmptyState title="No drivers yet" description="Add one below. They can sign in to Fleetbase's driver app later." />
+        <EmptyState
+          title="No drivers yet"
+          description={manage
+            ? "Add one below. They can sign in to Fleetbase's driver app later."
+            : 'Owners, admins and logistics managers can add drivers.'}
+        />
       ) : (
         <ul className="driver-list">
           {drivers.map((drv) => (
@@ -657,7 +678,7 @@ function DriversPanel({
           ))}
         </ul>
       )}
-      <form className="add-driver" onSubmit={add}>
+      {manage && <form className="add-driver" onSubmit={add}>
         <span className="select-label">Add a driver</span>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Driver name" />
         <input
@@ -670,7 +691,7 @@ function DriversPanel({
           {saving ? 'Adding...' : 'Add driver'}
         </button>
         {addError && <ErrorMessage message={addError} />}
-      </form>
+      </form>}
     </div>
   )
 }
@@ -680,37 +701,51 @@ function ReadyToShip({
   pos,
   active,
   onStart,
+  manage,
 }: {
   pos: PoBrief[]
   active: PoBrief | null
   onStart: (po: PoBrief) => void
+  manage: boolean
 }) {
   if (pos.length === 0) {
     return <EmptyState title="Nothing waiting" description="Every placed order already has a delivery." />
   }
+  const body = (po: PoBrief) => (
+    <>
+      <span className="delivery-item-top">
+        <span className="cell-mono">{po.po_number}</span>
+        <Badge tone="info">{manage ? 'Set up delivery' : 'No delivery yet'}</Badge>
+      </span>
+      <span className="delivery-item-title">
+        {po.component_name} · {formatNumber(po.quantity)} {po.unit}
+      </span>
+      <span className="delivery-item-meta">
+        <span>{po.supplier_name}</span>
+        <span>Needed {formatDate(po.required_by)}</span>
+      </span>
+    </>
+  )
   return (
-    <ul className="delivery-list">
-      {pos.map((po) => (
-        <li key={po.purchase_order_id}>
-          <button
-            className={`delivery-item ${active?.purchase_order_id === po.purchase_order_id ? 'active' : ''}`}
-            onClick={() => onStart(po)}
-          >
-            <span className="delivery-item-top">
-              <span className="cell-mono">{po.po_number}</span>
-              <Badge tone="info">Set up delivery</Badge>
-            </span>
-            <span className="delivery-item-title">
-              {po.component_name} · {formatNumber(po.quantity)} {po.unit}
-            </span>
-            <span className="delivery-item-meta">
-              <span>{po.supplier_name}</span>
-              <span>Needed {formatDate(po.required_by)}</span>
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      {!manage && <p className="muted">Owners, admins and logistics managers set up deliveries for these orders.</p>}
+      <ul className="delivery-list">
+        {pos.map((po) => (
+          <li key={po.purchase_order_id}>
+            {manage ? (
+              <button
+                className={`delivery-item ${active?.purchase_order_id === po.purchase_order_id ? 'active' : ''}`}
+                onClick={() => onStart(po)}
+              >
+                {body(po)}
+              </button>
+            ) : (
+              <div className="delivery-item">{body(po)}</div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }
 

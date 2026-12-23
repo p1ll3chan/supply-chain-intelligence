@@ -1,16 +1,19 @@
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from datetime import datetime
-from typing import Dict
+from typing import Dict, Optional
 
 
 class ScoringWeights(BaseModel):
-    weights: Dict[str, float] = Field(
-        ...,
-        description="Metric weights as percentages. Must sum to 100.",
+    weights: Optional[Dict[str, float]] = Field(
+        default=None,
+        description="Metric weights as percentages, summing to 100. Omit to use the organization's "
+                    "default weights (its preferences).",
     )
 
     @model_validator(mode="after")
     def validate_weights_sum_to_100(self) -> "ScoringWeights":
+        if self.weights is None:
+            return self
         total = sum(self.weights.values())
         if abs(total - 100.0) > 0.01:
             raise ValueError(

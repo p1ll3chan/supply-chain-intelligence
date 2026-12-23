@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 
 import app.api.routes.rag as rag_routes
 from app.models.score import SupplierScore
+from app.models.component import Component
+from datetime import date
 from app.models.supplier import Supplier
 from app.services.embedding import MockEmbeddingProvider
 from app.services.rag import (
@@ -60,8 +62,12 @@ def _scored_supplier(db: Session) -> Supplier:
     db.add(supplier)
     db.commit()
     db.refresh(supplier)
+    component = Component(component_name="Brake Pad", component_category="Brakes", quantity_required=100,
+                          unit="pcs", required_date=date(2027, 1, 15))
+    db.add(component)
+    db.flush()
     db.add(SupplierScore(
-        supplier_id=supplier.id, component_id=1, final_score=86.68,
+        supplier_id=supplier.id, component_id=component.id, final_score=86.68,
         normalized_scores={"quality_score": 89.36, "lead_time_score": 40.0},
         weights={},
     ))

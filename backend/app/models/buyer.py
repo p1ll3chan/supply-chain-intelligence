@@ -1,9 +1,10 @@
 from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, JSON, Text
 from sqlalchemy.sql import func
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
 
-class BuyerProfile(Base):
+class BuyerProfile(TenantOwned, Base):
     """
     The buyer's perspective: what matters to them when choosing suppliers.
     Drives preference-aware ranking and the RAG query.
@@ -14,12 +15,14 @@ class BuyerProfile(Base):
     name = Column(String, nullable=False)
     company_name = Column(String, nullable=True)
     industry = Column(String, nullable=True)
-    gstin = Column(String, nullable=True)
+    gstin = Column(String, nullable=True)            # India
+    tax_id = Column(String(40), nullable=True)       # VAT / EIN / ABN... elsewhere
 
     # Delivery point (factory / warehouse)
     delivery_address = Column(Text, nullable=True)
     delivery_city = Column(String, nullable=True)
     delivery_state = Column(String, nullable=True)
+    delivery_country = Column(String(2), nullable=True)   # ISO 3166-1 alpha-2
     delivery_latitude = Column(Float, nullable=True)
     delivery_longitude = Column(Float, nullable=True)
 

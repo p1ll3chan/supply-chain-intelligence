@@ -2,9 +2,10 @@ from sqlalchemy import Column, Integer, Float, ForeignKey, DateTime
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
 
-class InventoryProfile(Base):
+class InventoryProfile(TenantOwned, Base):
     __tablename__ = "inventory_profiles"
 
     id = Column(Integer, primary_key=True, index=True)

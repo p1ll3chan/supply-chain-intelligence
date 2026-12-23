@@ -105,6 +105,8 @@ class OpenAILLMProvider(LLMProvider):
             temperature=0.3,
             max_tokens=1500,
         )
+        from app.services.ai_client import record_tokens
+        record_tokens(self, response)
         return response.choices[0].message.content
 
 
@@ -136,7 +138,7 @@ class ClaudeLLMProvider(LLMProvider):
         return "".join(b.text for b in response.content if b.type == "text")
 
 
-def get_llm_provider() -> LLMProvider:
+def get_llm_provider(model: Optional[str] = None) -> LLMProvider:
     """
     Factory function: returns OpenAI provider if API key is set, else mock.
     """
@@ -148,7 +150,7 @@ def get_llm_provider() -> LLMProvider:
             return MockLLMProvider()
     if settings.LLM_PROVIDER in ("auto", "openrouter"):
         from app.services.ai_client import openrouter_client
-        routed = openrouter_client("report")
+        routed = openrouter_client("report", model)
         if routed:
             return OpenAILLMProvider(*routed)
         return MockLLMProvider()

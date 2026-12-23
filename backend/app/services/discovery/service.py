@@ -32,6 +32,8 @@ class SupplierDiscoveryService:
             supplier = db.query(Supplier).filter(Supplier.supplier_name == supplier_name).first()
             
             if not supplier:
+                from app import billing
+                billing.check_count(db, "suppliers", db.query(Supplier).count())
                 supplier = Supplier(
                     supplier_name=supplier_name,
                     website=candidate.get("website"),

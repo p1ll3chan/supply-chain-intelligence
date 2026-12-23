@@ -264,7 +264,10 @@ class TestTimestampHandling:
         events_resp = client.get(f"/api/v1/purchase-orders/{po.id}/events")
         assert len(events_resp.json()) == 1
         stored_ts = datetime.fromisoformat(events_resp.json()[0]["event_timestamp"])
-        assert stored_ts >= before.replace(tzinfo=None) or stored_ts.tzinfo is not None
+        # SQLite returns naive UTC, Postgres returns an aware value; compare both as UTC
+        if stored_ts.tzinfo is None:
+            stored_ts = stored_ts.replace(tzinfo=timezone.utc)
+        assert before.replace(microsecond=0) <= stored_ts <= after
 
     def test_event_with_aware_timestamp_stored_correctly(self, client: TestClient, db: Session):
         """Event with timezone-aware timestamp should be stored in UTC."""

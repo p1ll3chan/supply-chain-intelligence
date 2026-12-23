@@ -3,6 +3,7 @@ from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import enum
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
 class RFQStatus(str, enum.Enum):
     DRAFT = "DRAFT"
@@ -10,7 +11,7 @@ class RFQStatus(str, enum.Enum):
     SENT = "SENT"
     FAILED = "FAILED"
 
-class RFQ(Base):
+class RFQ(TenantOwned, Base):
     __tablename__ = "rfqs"
 
     id = Column(Integer, primary_key=True, index=True)

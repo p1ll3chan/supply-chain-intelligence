@@ -2,8 +2,9 @@ from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Text, JSO
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database.session import Base
+from app.models.tenancy import TenantOwned
 
-class Component(Base):
+class Component(TenantOwned, Base):
     __tablename__ = "components"
 
     id = Column(Integer, primary_key=True, index=True)

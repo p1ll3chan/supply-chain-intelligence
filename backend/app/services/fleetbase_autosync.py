@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.database.session import SessionLocal
 from app.integrations import fleetbase
 from app.services.fleetbase_sync import open_fleetbase_po_ids, sync_from_fleetbase
+from app.tenancy import tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -32,9 +33,10 @@ def sync_once() -> Dict[str, Any]:
     client = fleetbase.get_client()
     synced, errors, last_error = 0, 0, None
     try:
-        for po_id in open_fleetbase_po_ids(db):
+        for org_id, po_id in open_fleetbase_po_ids(db):
             try:
-                sync_from_fleetbase(db, po_id, client)
+                with tenant_scope(db, org_id):   # each job runs as the organization that owns it
+                    sync_from_fleetbase(db, po_id, client)
                 synced += 1
             except Exception as e:  # one bad order must not stop the others
                 db.rollback()

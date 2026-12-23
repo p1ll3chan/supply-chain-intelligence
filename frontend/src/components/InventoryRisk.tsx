@@ -5,6 +5,8 @@ import { LoadingSpinner } from './LoadingSpinner'
 import { ErrorMessage } from './ErrorMessage'
 import { Badge, Card, EmptyState, PageHeader, SelectField, Stat, formatNumber, type Tone } from './ui'
 import { AlertIcon, CheckIcon } from './icons'
+import { StockLevelsCard } from './StockLevels'
+import { ApiError } from '../api/client'
 
 function overall(risk: InventoryRiskResponse): { tone: Tone; label: string } {
   if (risk.is_critical) return { tone: 'danger', label: 'Critical' }
@@ -55,6 +57,8 @@ export function InventoryRisk() {
   const [risk, setRisk] = useState<InventoryRiskResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [noStock, setNoStock] = useState(false)
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     api.getPurchaseOrders()
@@ -70,11 +74,15 @@ export function InventoryRisk() {
     setLoading(true)
     setError(null)
     setRisk(null)
+    setNoStock(false)
     api.getInventoryRisk(selectedId)
       .then(setRisk)
-      .catch((e) => setError(e.message))
+      // No stock levels yet: not an error, the card below asks for them
+      .catch((e) => (e instanceof ApiError && e.status === 404 && /inventory profile/i.test(e.message)
+        ? setNoStock(true) : setError(e.message)))
       .finally(() => setLoading(false))
-  }, [selectedId])
+  }, [selectedId, reload])
+  const selected = orders.find((po) => po.id === selectedId)
 
   const status = risk ? overall(risk) : null
   const profile = risk?.inventory_profile
@@ -142,19 +150,16 @@ export function InventoryRisk() {
             />
           </div>
 
-          <Card title="Inventory profile">
-            <dl className="kv-grid">
-              <div><dt>Current stock</dt><dd>{formatNumber(profile.current_stock)}</dd></div>
-              <div><dt>Reserved</dt><dd>{formatNumber(profile.reserved_stock)}</dd></div>
-              <div><dt>Safety stock</dt><dd>{formatNumber(profile.safety_stock)}</dd></div>
-              <div><dt>Daily consumption</dt><dd>{formatNumber(profile.daily_consumption)} / day</dd></div>
-            </dl>
-          </Card>
         </div>
       )}
 
-      {!loading && selectedId && !risk && !error && (
+      {!loading && selectedId && !risk && !error && !noStock && (
         <Card><EmptyState title="No risk data for this order" /></Card>
+      )}
+
+      {selected && (risk || noStock) && (
+        <StockLevelsCard componentId={selected.component_id} componentName={risk?.component_name}
+          onSaved={() => setReload((n) => n + 1)} />
       )}
     </section>
   )

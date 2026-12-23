@@ -9,6 +9,10 @@ from app.ml.event_feature_updates import apply_event_to_features
 from app.ml.prediction import predict_from_features, determine_risk_level
 
 
+# Events that someone should hear about without opening the order
+PROBLEM_EVENTS = {"SUPPLIER_DELAY", "QUALITY_FAILURE", "TRANSIT_DELAY", "WAREHOUSE_DELAY"}
+
+
 def create_event(
     db: Session,
     po_id: int,
@@ -47,6 +51,15 @@ def create_event(
         payload=payload,
     )
     db.add(event)
+    event_name = getattr(event_type, "value", event_type)
+    if event_name in PROBLEM_EVENTS:
+        from app.auth.permissions import Perm
+        from app.services.notifications.inbox import notify
+        label = event_name.replace("_", " ").lower()
+        notify(db, "delivery.problem", f"{po.po_number}: {label}",
+               permissions=[Perm.LOGISTICS_MANAGE, Perm.PO_APPROVE],
+               body=(payload or {}).get("reason") or (payload or {}).get("description")
+               or "The arrival forecast has been updated.", link="#prediction")
     db.commit()
     db.refresh(event)
 

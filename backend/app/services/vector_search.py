@@ -5,6 +5,7 @@ import math
 from app.models.document import Document, DocumentChunk
 from app.models.supplier import Supplier
 from app.services.embedding import EmbeddingProvider
+from app.tenancy import get_tenant
 
 
 def cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
@@ -52,11 +53,16 @@ def search_similar_chunks(
         query_obj = query_obj.filter(Document.supplier_id == supplier_id)
 
     chunks = query_obj.all()
+    org = get_tenant(db)
 
     # Calculate similarity scores
     results = []
     for chunk in chunks:
         if chunk.embedding is None:
+            continue
+        # Belt and braces: the query is already scoped to the organization, but text handed to
+        # an AI model is checked again so a scoping bug can never leak another tenant's documents.
+        if org is not None and chunk.organization_id != org:
             continue
 
         similarity = cosine_similarity(query_embedding, chunk.embedding)

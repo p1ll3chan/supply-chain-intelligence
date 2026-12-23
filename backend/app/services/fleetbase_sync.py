@@ -30,6 +30,7 @@ from app.services.geo import haversine_km
 from app.services.purchase_order import update_purchase_order_status
 from app.services.supply_chain_event import create_event
 from app.services.tracking import record_ping
+from app.tenancy import system_scope, tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -101,19 +102,27 @@ def send_to_fleetbase(db: Session, po_id: int, client: FleetbaseClient) -> Shipm
 # ---------------------------------------------------------------- inbound
 
 def _find_shipment(db: Session, order: Dict[str, Any]) -> Optional[Shipment]:
-    order_id = order.get("id") or order.get("public_id")
-    if order_id:
-        shipment = (db.query(Shipment)
-                    .filter(Shipment.external_provider == PROVIDER, Shipment.external_order_id == order_id).first())
-        if shipment:
-            return shipment
-    # Fall back to the PO number we sent as internal_id (e.g. the order was created by hand)
-    po_number = order.get("internal_id") or (order.get("meta") or {}).get("po_number")
-    if po_number:
-        po = db.query(PurchaseOrder).filter(PurchaseOrder.po_number == po_number).first()
-        if po:
-            return db.query(Shipment).filter(Shipment.purchase_order_id == po.id).first()
-    return None
+    """Find the shipment a Fleetbase order belongs to, in whichever organization owns it.
+
+    Runs across organizations (the webhook does not say which tenant it is for), so it only
+    returns a match that is unambiguous; the caller then works inside that shipment's tenant.
+    """
+    with system_scope(db):
+        order_id = order.get("id") or order.get("public_id")
+        if order_id:
+            shipment = (db.query(Shipment)
+                        .filter(Shipment.external_provider == PROVIDER, Shipment.external_order_id == order_id).first())
+            if shipment:
+                return shipment
+        # Fall back to the PO number we sent as internal_id (e.g. the order was created by hand).
+        # PO numbers are unique per organization only, so use it only if exactly one matches.
+        po_number = order.get("internal_id") or (order.get("meta") or {}).get("po_number")
+        if po_number:
+            pos = db.query(PurchaseOrder).filter(PurchaseOrder.po_number == po_number).limit(2).all()
+            if len(pos) == 1:
+                return db.query(Shipment).filter(Shipment.purchase_order_id == pos[0].id,
+                                                 Shipment.organization_id == pos[0].organization_id).first()
+        return None
 
 
 def _advance_po(db: Session, po: PurchaseOrder, target: POStatus) -> None:
@@ -230,6 +239,16 @@ def handle_webhook(db: Session, payload: Dict[str, Any]) -> Dict[str, Any]:
     if not event_id:
         return {"status": "ignored", "reason": "event has no id"}
 
+    shipment = _find_shipment(db, order)
+    if shipment is None:
+        # No tenant to file it under, so nothing is stored.
+        return {"status": "ignored", "reason": "order is not linked to a purchase order", "event_id": event_id}
+    with tenant_scope(db, shipment.organization_id):
+        return _process_webhook(db, shipment, payload, event, event_id, order)
+
+
+def _process_webhook(db: Session, shipment: Shipment, payload: Dict[str, Any], event: str, event_id: str,
+                     order: Dict[str, Any]) -> Dict[str, Any]:
     # Claim the event id first: the unique constraint turns a concurrent retry into a duplicate
     receipt = IntegrationEventReceipt(provider=PROVIDER, event_id=event_id, event=event, outcome="processing")
     db.add(receipt)
@@ -238,11 +257,6 @@ def handle_webhook(db: Session, payload: Dict[str, Any]) -> Dict[str, Any]:
     except IntegrityError:
         db.rollback()
         return {"status": "duplicate", "event_id": event_id}
-
-    shipment = _find_shipment(db, order)
-    if shipment is None:
-        _finish_receipt(db, receipt, None, "unknown_order")
-        return {"status": "ignored", "reason": "order is not linked to a purchase order", "event_id": event_id}
 
     occurred_at = _parse_time(payload.get("created_at"))
     try:
@@ -332,14 +346,18 @@ def _already_dispatched(db: Session, po_id: int) -> bool:
 
 
 def open_fleetbase_po_ids(db: Session) -> list:
-    """POs whose Fleetbase delivery is still worth polling."""
-    rows = (db.query(Shipment.purchase_order_id)
-            .join(PurchaseOrder, PurchaseOrder.id == Shipment.purchase_order_id)
-            .filter(Shipment.external_provider == PROVIDER,
-                    Shipment.status != ShipmentStatus.ARRIVED,
-                    PurchaseOrder.status.notin_([POStatus.DELIVERED, POStatus.CANCELLED]))
-            .all())
-    return [r[0] for r in rows]
+    """POs whose Fleetbase delivery is still worth polling, as (organization_id, po_id) pairs.
+
+    Lists across organizations; each sync then runs inside its own organization.
+    """
+    with system_scope(db):
+        rows = (db.query(Shipment.organization_id, Shipment.purchase_order_id)
+                .join(PurchaseOrder, PurchaseOrder.id == Shipment.purchase_order_id)
+                .filter(Shipment.external_provider == PROVIDER,
+                        Shipment.status != ShipmentStatus.ARRIVED,
+                        PurchaseOrder.status.notin_([POStatus.DELIVERED, POStatus.CANCELLED]))
+                .all())
+    return [(org_id, po_id) for org_id, po_id in rows]
 
 
 def _finish_receipt(db: Session, receipt: IntegrationEventReceipt, shipment_id: Optional[int], outcome: str) -> None:

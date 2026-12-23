@@ -1,0 +1,55 @@
+{
+  "_comment": "Plans and what they include. No prices here: prices live in the payment provider and are referenced by id from environment variables. Replace this file with PLANS_FILE. Limits: a number, or null for unlimited. Monthly limits reset on the 1st (UTC).",
+  "default_plan": "starter",
+  "plans": [
+    {
+      "code": "starter",
+      "name": "Starter",
+      "description": "Free: supplier discovery and scoring for a small team.",
+      "features": ["supplier_scoring", "purchase_orders", "delivery_tracking"],
+      "limits": {
+        "members": 3,
+        "suppliers": 50,
+        "bom_imports_per_month": 5,
+        "predictions_per_month": 100,
+        "ai_requests_per_month": 0
+      },
+      "providers": {}
+    },
+    {
+      "code": "professional",
+      "name": "Professional",
+      "description": "AI supplier intelligence, delivery predictions and a full procurement team.",
+      "features": ["supplier_scoring", "purchase_orders", "delivery_tracking", "ai_supplier_intelligence",
+                   "delivery_predictions", "roq_automation", "team_roles"],
+      "limits": {
+        "members": 25,
+        "suppliers": 1000,
+        "bom_imports_per_month": 200,
+        "predictions_per_month": null,
+        "ai_requests_per_month": 500
+      },
+      "providers": {
+        "stripe": {"price_id_env": "STRIPE_PRICE_PROFESSIONAL"},
+        "razorpay": {"plan_id_env": "RAZORPAY_PLAN_PROFESSIONAL"}
+      }
+    },
+    {
+      "code": "enterprise",
+      "name": "Enterprise",
+      "description": "Higher limits, integrations and advanced automation. Set up by our team on a contract.",
+      "features": ["supplier_scoring", "purchase_orders", "delivery_tracking", "ai_supplier_intelligence",
+                   "delivery_predictions", "roq_automation", "team_roles", "dedicated_integrations",
+                   "advanced_analytics", "custom_permissions", "advanced_automation", "priority_support"],
+      "limits": {
+        "members": null,
+        "suppliers": null,
+        "bom_imports_per_month": null,
+        "predictions_per_month": null,
+        "ai_requests_per_month": 10000
+      },
+      "providers": {},
+      "self_serve": false
+    }
+  ]
+}

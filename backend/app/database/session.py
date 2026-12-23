@@ -2,7 +2,7 @@
 Database session management.
 Provides SQLAlchemy engine, session factory, and dependency injection helper.
 """
-from sqlalchemy import create_engine
+from sqlalchemy import MetaData, create_engine
 from sqlalchemy.orm import sessionmaker, Session, declarative_base
 from typing import Generator
 
@@ -25,7 +25,17 @@ SessionLocal = sessionmaker(
     bind=engine,
 )
 
-Base = declarative_base()
+# Constraint names follow Postgres's own defaults, so databases created earlier by
+# create_all() already match, and migrations can drop or alter constraints by name.
+NAMING_CONVENTION = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "%(table_name)s_%(column_0_name)s_key",
+    "ck": "%(table_name)s_%(constraint_name)s_check",
+    "fk": "%(table_name)s_%(column_0_name)s_fkey",
+    "pk": "%(table_name)s_pkey",
+}
+
+Base = declarative_base(metadata=MetaData(naming_convention=NAMING_CONVENTION))
 
 
 def get_db() -> Generator[Session, None, None]:

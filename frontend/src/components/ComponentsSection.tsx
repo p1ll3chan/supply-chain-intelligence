@@ -5,8 +5,11 @@ import { LoadingSpinner } from './LoadingSpinner'
 import { ErrorMessage } from './ErrorMessage'
 import { Badge, Card, EmptyState, PageHeader, Stat, formatDate, formatNumber } from './ui'
 import { UploadIcon } from './icons'
+import { useSession } from '../auth/session'
 
 export function ComponentsSection() {
+  const { can } = useSession()
+  const canImport = can('bom.manage')
   const [components, setComponents] = useState<Component[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -41,7 +44,7 @@ export function ComponentsSection() {
     }
   }
 
-  const importButton = (
+  const importButton = canImport && (
     <>
       <input
         ref={fileInputRef}
@@ -66,7 +69,7 @@ export function ComponentsSection() {
     <PageHeader
       title="Components"
       description="The parts on your bill of materials, with how many you need and by when."
-      actions={importButton}
+      actions={importButton || undefined}
     />
   )
 
@@ -86,8 +89,10 @@ export function ComponentsSection() {
         <Card>
           <EmptyState
             title="No components yet"
-            description="Import an Excel BOM with component name, category, quantity, unit and required date."
-            action={importButton}
+            description={canImport
+              ? 'Import an Excel BOM with component name, category, quantity, unit and required date.'
+              : 'Owners, admins, procurement managers and inventory managers can import the bill of materials.'}
+            action={importButton || undefined}
           />
         </Card>
       ) : (

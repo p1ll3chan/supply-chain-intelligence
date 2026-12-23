@@ -6,6 +6,10 @@ import * as client from '../api/client'
 import type { Delivery, FleetbaseStatus } from '../api/types'
 
 vi.mock('../api/client')
+let permissions = new Set<string>()
+vi.mock('../auth/session', () => ({
+  useSession: () => ({ can: (p: string) => permissions.has(p) }),
+}))
 // Leaflet needs real layout; the map itself is exercised in the browser, not in jsdom
 vi.mock('./DeliveryMap', () => ({ DeliveryMap: () => <div data-testid="map" /> }))
 
@@ -43,6 +47,7 @@ function delivery(over: Partial<Delivery> = {}): Delivery {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  permissions = new Set(['data.view', 'logistics.manage'])
   api.getFleetbaseStatus.mockResolvedValue(status)
   api.getDrivers.mockResolvedValue([])
   api.getDeliveries.mockResolvedValue({
@@ -98,5 +103,23 @@ describe('DeliveriesPage', () => {
     render(<DeliveriesPage />)
     expect(await screen.findByText(/Connect Fleetbase to dispatch drivers/)).toBeInTheDocument()
     expect(api.getDrivers).not.toHaveBeenCalled()
+  })
+
+  it('shows a viewer deliveries without any action they cannot take', async () => {
+    permissions = new Set(['data.view'])
+    const user = userEvent.setup()
+    render(<DeliveriesPage />)
+    await user.click(await screen.findByText('PO-000001'))
+    expect(screen.getByText(/Fleetbase status/)).toBeInTheDocument()     // read-only detail stays
+    expect(screen.queryByRole('button', { name: 'Mark delivered' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Ready to ship (1)' }))
+    expect(screen.getByText('PO-000002')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /PO-000002/ })).not.toBeInTheDocument()
+    expect(screen.getByText(/logistics managers set up deliveries/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: /Drivers/ }))
+    expect(screen.queryByRole('button', { name: 'Add driver' })).not.toBeInTheDocument()
   })
 })

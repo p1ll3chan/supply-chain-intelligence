@@ -33,11 +33,23 @@ from app.services.document_ingestion import ingest_document  # noqa: E402
 from app.services.embedding import generate_embeddings  # noqa: E402
 from app.services.sourcing.service import SourcingService  # noqa: E402
 from app.services.tracking import create_shipment, record_ping  # noqa: E402
+from app.database import migrate  # noqa: E402
+from app.models.tenancy import Organization  # noqa: E402
+from app.tenancy import set_tenant  # noqa: E402
+from sqlalchemy import text  # noqa: E402
 
+# Rebuild demo.db through the migrations, so it has the same schema and history as any database.
 Base.metadata.drop_all(bind=engine)
-Base.metadata.create_all(bind=engine)
+with engine.begin() as conn:
+    conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+migrate.upgrade_to_head(engine)
 db = SessionLocal()
 now = datetime.now(timezone.utc)
+demo_org = Organization(name="Asha Garments Pvt Ltd (demo)", slug="asha-garments-demo", country="IN",
+                        default_currency="INR", timezone="Asia/Kolkata", tax_jurisdiction="IN-KA")
+db.add(demo_org)
+db.commit()
+set_tenant(db, demo_org.id)   # everything below belongs to the demo organization
 
 fabric = Component(component_name="Cotton Fabric 180 GSM", component_category="Textiles", industry="Apparel",
                    quantity_required=5000, unit="metre", required_date=date.today() + timedelta(days=21),
@@ -119,6 +131,7 @@ for hours_ago, lat, lon in [(14, 11.1085, 77.3411), (11, 11.65, 77.70), (8, 12.3
 print(f"""
 Demo data ready in demo.db
   Components:   {fabric.id} = {fabric.component_name}, {boxes.id} = {boxes.component_name}
+  Organization: {demo_org.id} = {demo_org.name}
   Buyer:        1 = Asha Garments (needs OEKO-TEX, prefers MSMEs, delivers to Bengaluru)
   Suppliers:    {db.query(Supplier).count()} (Tiruppur id={tiruppur.id}, Erode mill id={mill.id})
   Order:        {po.id} = {po.po_number}, on the road, shipment {shipment.id} status {shipment.status.value}

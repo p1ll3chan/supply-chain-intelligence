@@ -54,6 +54,12 @@ export interface PurchaseOrder {
   updated_at: string | null
   /** Currency of the supplier's quotation */
   currency?: string
+  /** Snapshot in the workspace's currency, taken when the order was created (null: no rate on file) */
+  org_currency?: string | null
+  fx_rate?: number | null
+  fx_rate_date?: string | null
+  total_value_org?: number | null
+  supplier_name?: string | null
 }
 
 export interface PredictionResponse {
@@ -97,6 +103,13 @@ export interface PredictionHistoryEntry {
   triggering_event_id: number | null
   model_info: Record<string, unknown>
   created_at: string
+}
+
+export interface StockLevels {
+  current_stock: number
+  reserved_stock: number
+  safety_stock: number
+  daily_consumption: number
 }
 
 export interface InventoryRiskResponse {
@@ -291,4 +304,169 @@ export interface ProcurementDocument {
   status: string
   title: string
   content: string
+}
+
+// --- Accounts and organizations ---------------------------------------------------------------
+
+export interface AccountUser {
+  id: number
+  email: string
+  full_name: string | null
+  email_verified: boolean
+  created_at: string
+}
+
+export interface Membership {
+  organization_id: number
+  organization_name: string
+  organization_slug: string
+  role: string
+  organization_status: string
+}
+
+export interface Me {
+  user: AccountUser
+  memberships: Membership[]
+  active_organization_id: number | null
+}
+
+export interface OrganizationInput {
+  name: string
+  country: string | null
+  default_currency: string | null
+  timezone: string | null
+  measurement_system: string | null
+  tax_jurisdiction: string | null
+}
+
+export interface CurrentOrganization {
+  id: number
+  name: string
+  slug: string
+  country: string | null
+  default_currency: string
+  timezone: string
+  measurement_system: string
+  tax_jurisdiction: string | null
+  plan: string
+  status: string
+  created_at: string
+  updated_at: string
+  role: string
+  permissions: string[]
+}
+
+export interface Member {
+  membership_id: number
+  user_id: number
+  email: string
+  full_name: string | null
+  role: string
+  joined_at: string
+}
+
+export interface Invitation {
+  id: number
+  email: string
+  role: string
+  expires_at: string
+  created_at: string
+}
+
+export interface AccountSession {
+  id: number
+  created_at: string
+  last_seen_at: string
+  expires_at: string
+  ip_address: string | null
+  user_agent: string | null
+  current: boolean
+}
+
+export interface AuditEntry {
+  id: number
+  action: string
+  actor_user_id: number | null
+  entity_type: string | null
+  entity_id: string | null
+  details: Record<string, unknown> | null
+  ip_address: string | null
+  created_at: string
+}
+
+export interface InvitationPreview {
+  organization_name: string
+  role: string
+  email: string
+  for_you: boolean
+  expires_at: string
+}
+
+export interface AppNotification {
+  id: number
+  kind: string
+  title: string
+  body: string | null
+  link: string | null
+  read_at: string | null
+  created_at: string
+}
+
+export interface NotificationList {
+  unread: number
+  items: AppNotification[]
+}
+
+export interface Preferences {
+  scoring_weights: Record<string, number>
+  risk: { watch_delay_probability: number; act_after_delay_days: number }
+  ai: { enabled: boolean; report_model: string | null; agent_model: string | null }
+  procurement: { default_payment_days: number }
+}
+
+export interface PreferenceOptions {
+  scoring_metrics: string[]
+  ai_models: string[]
+  default_models: { report: string; agent: string }
+}
+
+export interface ExchangeRate {
+  id: number
+  base_currency: string
+  quote_currency: string
+  rate: string | number
+  effective_date: string
+  source: string
+  created_at: string
+}
+
+export interface PlanInfo {
+  code: string
+  name: string
+  description: string
+  features: string[]
+  limits: Record<string, number | null>
+  self_serve: boolean
+  available_online: boolean
+}
+
+export interface BillingOverview {
+  plan: PlanInfo
+  usage: Record<string, number>
+  period: string
+  subscription: {
+    plan: string
+    status: string
+    provider: string
+    current_period_end: string | null
+    cancel_at_period_end: boolean
+    can_manage_online: boolean
+  } | null
+  plans: PlanInfo[]
+  payments_enabled: boolean
+}
+
+export interface AIUsageSummary {
+  days: number
+  by_feature: { feature: string; status: string; requests: number; input_tokens: number; output_tokens: number; avg_latency_ms: number | null }[]
 }

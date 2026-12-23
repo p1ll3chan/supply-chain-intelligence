@@ -389,3 +389,18 @@ export interface InvitationPreview {
   for_you: boolean
   expires_at: string
 }
+
+export interface AppNotification {
+  id: number
+  kind: string
+  title: string
+  body: string | null
+  link: string | null
+  read_at: string | null
+  created_at: string
+}
+
+export interface NotificationList {
+  unread: number
+  items: AppNotification[]
+}

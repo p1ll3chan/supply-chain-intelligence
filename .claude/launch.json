@@ -15,7 +15,7 @@
       "runtimeExecutable": "bash",
       "runtimeArgs": [
         "-c",
-        "cd backend && DATABASE_URL=sqlite:///./demo.db INITIAL_ORGANIZATION_NAME='Asha Garments Pvt Ltd (demo)' INITIAL_ORGANIZATION_CURRENCY=INR INITIAL_ORGANIZATION_TIMEZONE=Asia/Kolkata INITIAL_ORGANIZATION_COUNTRY=IN OPENAI_API_KEY= TAVILY_API_KEY= OPENROUTER_AGENT_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free OPENROUTER_REPORT_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free ./venv/bin/uvicorn app.main:app --reload --host :: --port 8000"
+        "cd backend && DATABASE_URL=sqlite:///./demo.db RUN_SCHEDULER_IN_API=true INITIAL_ORGANIZATION_NAME='Asha Garments Pvt Ltd (demo)' INITIAL_ORGANIZATION_CURRENCY=INR INITIAL_ORGANIZATION_TIMEZONE=Asia/Kolkata INITIAL_ORGANIZATION_COUNTRY=IN OPENAI_API_KEY= TAVILY_API_KEY= OPENROUTER_AGENT_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free OPENROUTER_REPORT_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free ./venv/bin/uvicorn app.main:app --reload --host :: --port 8000"
       ],
       "port": 8000
     },

@@ -10,6 +10,9 @@ from app.database.session import Base, engine
 from app.database.schema_sync import add_missing_columns
 from app.database import migrate
 from app.services import fleetbase_autosync
+from app.observability.logs import configure_logging
+from app.observability.middleware import RequestContextMiddleware
+import app.jobs.handlers  # noqa: F401  so the API can enqueue every job kind
 
 # Ensure all models are registered
 import app.models.supply_chain_event  # noqa: F401
@@ -20,6 +23,7 @@ import app.models.shipment  # noqa: F401
 import app.models  # noqa: F401  registers every model, including tenancy
 
 settings = get_settings()
+configure_logging()
 
 app = FastAPI(
     title="Supply Chain Intelligence System",
@@ -36,7 +40,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID"],
 )
+app.add_middleware(RequestContextMiddleware)
 
 # Mount all API routes
 app.include_router(api_router, prefix="/api/v1")
@@ -59,7 +65,10 @@ _background_tasks = []
 
 @app.on_event("startup")
 async def start_background_tasks():
-    # Poll active Fleetbase deliveries (no-op unless Fleetbase is configured)
+    # Normally the worker (`python -m app.worker`) polls Fleetbase. Single-process setups
+    # without a worker can poll from the API instead with RUN_SCHEDULER_IN_API=true.
+    if not settings.RUN_SCHEDULER_IN_API:
+        return
     task = fleetbase_autosync.start()
     if task is not None:
         _background_tasks.append(task)

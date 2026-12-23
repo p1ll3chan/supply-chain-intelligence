@@ -12,6 +12,7 @@ are stored in `alembic.ini`.
 | `0002` expand | Adds `organizations`, `users`, `organization_memberships`, `organization_invitations`, `user_sessions`, `auth_tokens`, `audit_logs`; adds a nullable, indexed `organization_id` (FK, `ON DELETE RESTRICT`) to all 20 business tables | If any business table has rows, creates one organization from `INITIAL_ORGANIZATION_*` and assigns every existing row to it |
 | `0003` contract | `organization_id` becomes `NOT NULL`; supplier names and PO numbers become unique per organization instead of globally. Rows still without an organization go to the only organization if there is exactly one; otherwise the migration stops and lists them. The downgrade fails, changing nothing, if organizations now share a name or number | after `0002` |
 | `0004` row-level security | Postgres only: `ENABLE` + `FORCE ROW LEVEL SECURITY` and a `tenant_isolation` policy on the 20 tenant tables. No-op on SQLite. Migrations run with `app.system = 'on'` (set in `alembic/env.py`) so they see every row (see MULTI_TENANCY.md) | after `0003` |
+| `0005` jobs, files, notifications | New tables `background_jobs`, `worker_heartbeats`, `stored_files`, `notifications`; the last two get the row-level security policy on Postgres. Adds only; no existing data changes | after `0004` |
 
 No migration drops a table or deletes rows. `0002`'s downgrade removes only what `0002` added.
 

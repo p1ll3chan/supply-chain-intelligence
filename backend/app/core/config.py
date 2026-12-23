@@ -88,6 +88,32 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_STARTTLS: bool = True
 
+    # Redis (optional): shared rate limits across API processes. Unset = in-process memory.
+    REDIS_URL: str = ""
+
+    # Background jobs (run by `python -m app.worker`)
+    WORKER_POLL_SECONDS: float = 2.0
+    JOB_MAX_ATTEMPTS: int = 5
+    JOB_LEASE_SECONDS: int = 300          # a claimed job not finished by then is retried
+    # Run the Fleetbase autosync inside the API process instead of the worker (single-process
+    # setups only; with a worker running, leave this off so deliveries are not polled twice)
+    RUN_SCHEDULER_IN_API: bool = False
+
+    # File storage: local disk (development, single server) or any S3-compatible service
+    STORAGE_BACKEND: str = "local"        # local | s3
+    STORAGE_LOCAL_PATH: str = "./storage"
+    S3_BUCKET: str = ""
+    S3_ENDPOINT_URL: str = ""             # empty = AWS; set for R2, B2, SeaweedFS, MinIO...
+    S3_REGION: str = "us-east-1"
+    S3_ACCESS_KEY_ID: str = ""
+    S3_SECRET_ACCESS_KEY: str = ""
+    MAX_UPLOAD_MB: int = 20
+
+    # Observability
+    LOG_FORMAT: str = "text"              # text | json
+    LOG_LEVEL: str = "INFO"
+    METRICS_TOKEN: str = ""               # if set, /metrics needs `Authorization: Bearer <token>`
+
     @property
     def cookie_secure(self) -> bool:
         if self.COOKIE_SECURE is not None:

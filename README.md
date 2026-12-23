@@ -34,6 +34,7 @@ python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # then set DATABASE_URL (below); all keys are optional
 uvicorn app.main:app --reload --port 8000
+python -m app.worker        # in a second terminal: notification emails, Fleetbase polling
 ```
 
 ```bash
@@ -58,7 +59,7 @@ cd backend
 python scripts/invite_member.py <organization-slug> you@example.com
 ```
 
-Or run everything (Postgres, backend, frontend) with Docker:
+Or run everything (Postgres, Redis, API, worker) with Docker:
 
 ```bash
 docker-compose up --build

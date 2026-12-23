@@ -165,3 +165,70 @@ class AuditLog(Base):
     details = Column(JSON, nullable=True)
     ip_address = Column(String(45), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+
+
+class BackgroundJob(Base):
+    """A unit of work for the worker process (`python -m app.worker`).
+
+    Created in the same transaction as the change that needs it, so a job exists exactly when
+    that change was committed. organization_id is the tenant the job runs as (null for
+    platform jobs); the worker runs each job inside tenant_scope(organization_id).
+    Payloads hold ids, never secrets: account emails with tokens are sent directly.
+    """
+    __tablename__ = "background_jobs"
+
+    id = Column(Integer, primary_key=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"),
+                             nullable=True, index=True)
+    kind = Column(String(80), nullable=False, index=True)
+    payload = Column(JSON, nullable=False, default=dict)
+    status = Column(String(16), nullable=False, default="queued", index=True)  # queued|running|done|failed|dead
+    attempts = Column(Integer, nullable=False, default=0)
+    max_attempts = Column(Integer, nullable=False, default=5)
+    run_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+    locked_by = Column(String(120), nullable=True)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
+    last_error = Column(Text, nullable=True)
+    idempotency_key = Column(String(200), nullable=True, unique=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class WorkerHeartbeat(Base):
+    """Each worker process updates its row every poll; readiness checks look at it."""
+    __tablename__ = "worker_heartbeats"
+
+    worker_id = Column(String(120), primary_key=True)
+    hostname = Column(String(200), nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    last_seen_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    jobs_done = Column(Integer, nullable=False, default=0)
+
+
+class StoredFile(TenantOwned, Base):
+    """A file kept in object storage. The storage key always starts with the organization."""
+    __tablename__ = "stored_files"
+
+    id = Column(Integer, primary_key=True)
+    key = Column(String(500), nullable=False, unique=True)
+    filename = Column(String(255), nullable=False)
+    content_type = Column(String(120), nullable=False, default="application/octet-stream")
+    size_bytes = Column(Integer, nullable=False)
+    sha256 = Column(String(64), nullable=False)
+    purpose = Column(String(40), nullable=False, index=True)      # e.g. bom_import
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class Notification(TenantOwned, Base):
+    """An in-app notice for one member of an organization."""
+    __tablename__ = "notifications"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(60), nullable=False)                     # e.g. po.needs_approval
+    title = Column(String(200), nullable=False)
+    body = Column(Text, nullable=True)
+    link = Column(String(300), nullable=True)                     # app hash route, e.g. #orders
+    read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)

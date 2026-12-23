@@ -266,6 +266,12 @@ def accept_invitation(body: TokenIn, request: Request, user: User = Depends(curr
     inv.accepted_at = utcnow()
     session.active_organization_id = org.id
     db.flush()
+    from app.services.notifications.inbox import notify
+    from app.tenancy import tenant_scope
+    with tenant_scope(db, org.id):
+        notify(db, "member.joined", f"{user.full_name or user.email} joined {org.name}",
+               permissions=[Perm.MEMBERS_MANAGE], body=f"Role: {inv.role.replace('_', ' ').title()}.",
+               link="#team", exclude_user_ids=[user.id])
     audit.record(db, "invitation.accepted", organization_id=org.id, actor_user_id=user.id,
                  entity_type="membership", entity_id=membership.id, details={"role": inv.role}, request=request)
     db.commit()

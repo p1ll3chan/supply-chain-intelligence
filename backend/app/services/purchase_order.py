@@ -84,6 +84,11 @@ def create_purchase_order(
         status=POStatus.DRAFT,
     )
     db.add(po)
+    from app.auth.permissions import Perm
+    from app.services.notifications.inbox import notify
+    notify(db, "po.needs_approval", f"{po_number} needs approval",
+           permissions=[Perm.PO_APPROVE], link="#orders", email=True,
+           body=f"{supplier.supplier_name}: {quantity:g} × {component.component_name}, total {total_value:,.2f}.")
     db.commit()
     db.refresh(po)
     return po

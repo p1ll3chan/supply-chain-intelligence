@@ -39,6 +39,7 @@ beforeEach(() => {
   api.getBuyers.mockResolvedValue([])
   auth.members.mockResolvedValue([])
   auth.invitations.mockResolvedValue([])
+  auth.notifications.mockResolvedValue({ unread: 0, items: [] })
 })
 
 describe('signing in', () => {
@@ -212,5 +213,24 @@ describe('invitations', () => {
     render(<App />)
     expect(await screen.findByRole('alert')).toHaveTextContent('sent to someone@example.com')
     expect(screen.getByRole('button', { name: 'Accept invitation' })).toBeDisabled()
+  })
+})
+
+describe('notifications', () => {
+  it('shows the unread count and opens a notice, marking it read', async () => {
+    auth.me.mockResolvedValue(meWithOrg)
+    auth.currentOrganization.mockResolvedValue(org())
+    auth.notifications.mockResolvedValue({ unread: 1, items: [
+      { id: 5, kind: 'po.needs_approval', title: 'PO-000007 needs approval', body: 'Kaveri: 100 × Gear', link: '#orders', read_at: null, created_at: new Date().toISOString() },
+    ] })
+    auth.markNotificationRead.mockResolvedValue({} as never)
+    api.getPurchaseOrders.mockResolvedValue([])
+    const u = userEvent.setup()
+    render(<App />)
+    expect(await screen.findByLabelText('1 unread')).toBeInTheDocument()
+    await u.click(screen.getByRole('button', { name: /Notifications/ }))
+    await u.click(screen.getByRole('button', { name: /PO-000007 needs approval/ }))
+    expect(auth.markNotificationRead).toHaveBeenCalledWith(5)
+    expect(window.location.hash).toBe('#orders')
   })
 })

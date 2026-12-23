@@ -333,7 +333,7 @@ def test_every_business_route_requires_sign_in(client):
     app.dependency_overrides[get_db] = override_get_db
     open_routes = []
     for path, ops in app.openapi()["paths"].items():
-        if any(x in path for x in ("/auth/", "/invitations", "/health", "/fleetbase/webhook")) or path == "/":
+        if any(x in path for x in ("/auth/", "/invitations", "/health", "/fleetbase/webhook", "/metrics")) or path == "/":
             continue
         for method in ops:
             r = anon.request(method.upper(), re.sub(r"\{[^}]+\}", "1", path), json={})
@@ -363,6 +363,7 @@ def test_saving_a_reference_to_another_organizations_row_is_refused(two_orgs):
 # --- Postgres row-level security (runs only with TEST_DATABASE_URL) --------------------------
 
 from tests.conftest import admin_engine  # noqa: E402
+from app.database.session import Base  # noqa: E402
 
 needs_pg = pytest.mark.skipif(admin_engine is None, reason="row-level security needs Postgres (TEST_DATABASE_URL)")
 
@@ -413,3 +414,16 @@ def test_tenant_setting_does_not_outlive_its_transaction(two_orgs):
         with conn.begin():
             assert conn.execute(text("SELECT current_setting('app.current_org', true)")).scalar() in ("", None)
             assert conn.execute(text("SELECT COUNT(*) FROM purchase_orders")).scalar() == 0
+
+
+@needs_pg
+def test_every_tenant_table_has_row_level_security():
+    """A new TenantOwned table must get the RLS policy in its migration."""
+    from sqlalchemy import text
+    from app.models.tenancy import TenantOwned
+    tenant_tables = {m.local_table.name for m in Base.registry.mappers if issubclass(m.class_, TenantOwned)}
+    with admin_engine.connect() as conn:
+        rows = conn.execute(text(
+            "SELECT c.relname FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid "
+            "WHERE c.relrowsecurity AND c.relforcerowsecurity AND p.polname = 'tenant_isolation'")).all()
+    assert tenant_tables - {r[0] for r in rows} == set()

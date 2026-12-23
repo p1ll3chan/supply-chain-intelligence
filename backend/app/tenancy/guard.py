@@ -24,6 +24,9 @@ PUBLIC = "public"   # no session; the handler authenticates the caller itself (s
 ROUTE_PERMISSIONS: dict[tuple[str, str], str] = {
     # Components / BOM
     ("POST", "/components/import"): Perm.BOM_MANAGE,
+    # Your own notifications: any member may mark them read
+    ("POST", "/notifications/{notification_id}/read"): Perm.DATA_VIEW,
+    ("POST", "/notifications/read-all"): Perm.DATA_VIEW,
     # Sourcing and suppliers
     ("POST", "/components/{component_id}/discover-suppliers"): Perm.SOURCING_RUN,
     ("POST", "/sourcing/import"): Perm.SUPPLIERS_MANAGE,

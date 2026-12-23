@@ -22,6 +22,8 @@ from app.api.routes.paperwork import router as paperwork_router
 from app.api.routes.agent import router as agent_router
 from app.api.routes.tracking import router as tracking_router
 from app.api.routes.fleetbase import router as fleetbase_router
+from app.api.routes.files import router as files_router
+from app.api.routes.notifications import router as notifications_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.organizations import router as organizations_router
 
@@ -36,6 +38,8 @@ api_router.include_router(health_router)
 
 # Phase 1 — Components
 api_router.include_router(components_router, dependencies=TENANT)
+api_router.include_router(files_router, dependencies=TENANT)
+api_router.include_router(notifications_router, dependencies=TENANT)
 
 # Phase 2 — Suppliers
 api_router.include_router(suppliers_router, dependencies=TENANT)

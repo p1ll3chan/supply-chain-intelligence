@@ -26,6 +26,8 @@ import type {
   AccountSession,
   AuditEntry,
   InvitationPreview,
+  NotificationList,
+  AppNotification,
 } from './types'
 
 const json = (body: unknown) => JSON.stringify(body)
@@ -77,6 +79,11 @@ export const authApi = {
   acceptInvitation: (token: string) =>
     request<CurrentOrganization>('/invitations/accept', { method: 'POST', body: json({ token }) }),
   auditLog: () => request<AuditEntry[]>('/organizations/current/audit-log'),
+
+  notifications: () => request<NotificationList>('/notifications'),
+  markNotificationRead: (id: number) =>
+    request<AppNotification>(`/notifications/${id}/read`, { method: 'POST' }),
+  markAllNotificationsRead: () => request<{ marked_read: number }>('/notifications/read-all', { method: 'POST' }),
 }
 
 const BASE = '/api/v1'

@@ -9,6 +9,7 @@ import { TeamPage } from './components/TeamPage'
 import { SettingsPage } from './components/SettingsPage'
 import { AccountPage } from './components/AccountPage'
 import { LoadingSpinner } from './components/LoadingSpinner'
+import { NotificationBell } from './components/NotificationBell'
 import {
   ChipIcon, LogoMark, MapIcon, OrdersIcon, SettingsIcon, SuppliersIcon, TeamIcon, TruckIcon, UserIcon, WarehouseIcon,
 } from './components/icons'
@@ -123,6 +124,7 @@ function Workspace({ route }: { route: string }) {
           <span className="brand-name">Supply Chain Intelligence System</span>
         </div>
         <OrganizationSwitcher />
+        <NotificationBell key={state.org.id} />
         <nav className="nav" role="tablist" aria-orientation="vertical" aria-label="Sections">
           {TABS.map((tab) => <NavButton key={tab.key} tab={tab} active={activeTab === tab.key} onSelect={selectTab} />)}
           <p className="nav-group-label">Workspace</p>

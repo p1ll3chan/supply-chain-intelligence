@@ -141,7 +141,7 @@ Germany never sees Indian GST.
 | 2 | Registration, verification, login, sessions, password reset, RBAC | Done: 56 auth and organization tests |
 | 3 | Automatic tenant scoping, RLS, tenant-aware routes, vector search and background jobs | Done: every business route needs a member and a permission; 27 isolation tests with two organizations (see MULTI_TENANCY.md). |
 | 4 | Frontend sign-in, onboarding, organization switcher, members, settings | Done: sign-in, registration, email links, onboarding, workspace switcher, Team, Settings and Account pages; 37 frontend tests |
-| 5 | Redis, worker process, object storage, notifications, observability | Jobs keep tenant context |
+| 5 | Redis, worker process, object storage, notifications, observability | Done: database-backed job queue and worker (jobs run inside their organization), Redis rate limits, local/S3 storage, in-app notifications, request ids, JSON logs, Prometheus metrics, liveness/readiness (see OPERATIONS.md) |
 | 6 | Currencies, time zones, units, regional tax, plans and entitlements | Limits enforced per plan |
 | 7 | Production Docker, CI/CD, staging, backups | Pipeline green; restore tested |
 | 8 | Full verification with two organizations end to end | Definition of done met |

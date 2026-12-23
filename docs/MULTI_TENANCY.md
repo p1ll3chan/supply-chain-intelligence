@@ -76,7 +76,8 @@ SQLite has no RLS. Local development and the default test run rely on layers 1â€
 | Situation | Do |
 |---|---|
 | A request handler | Nothing. The guard has already scoped `db`. |
-| A background job or script working on one organization | `with tenant_scope(db, org_id): ...` |
+| A background job | `enqueue(db, kind, payload)` inside the request: the job runs as the request's organization (OPERATIONS.md) |
+| A script working on one organization | `with tenant_scope(db, org_id): ...` |
 | A job that must work across organizations (finding which organization owns a webhook, listing work for every organization) | `with system_scope(db): ...` Keep it short, return `(organization_id, id)` pairs, then do the actual work inside `tenant_scope`. |
 | A new business table | Inherit `TenantOwned`, add it to `TENANT_TABLES` in the next migration with the RLS policy, and add it to the isolation tests |
 | Raw SQL or a Core query | Avoid. ORM scoping does not apply to it. On Postgres, RLS still restricts it, but on SQLite nothing does. |
@@ -132,4 +133,3 @@ migration tests.
 - **ML models are shared.** `POST /ml/train` trains on synthetic data, and the trained model is used by every organization. It reads no tenant data, but training is restricted to owners and admins. Per-organization models are future work.
 - **One Fleetbase account.** The Fleetbase API key and webhook secret are global settings. Webhooks are routed to the right organization by order id, but every organization shares one Fleetbase workspace. Per-organization integration credentials belong with Phase 6.
 - **The ORM does not scope Core queries or column selects on raw `Table` columns.** Only RLS covers them, and only on Postgres. Production must use Postgres.
-- **The in-memory rate limiter** is per process. Phase 5 moves it to Redis.

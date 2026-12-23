@@ -140,7 +140,8 @@ def test_production_refuses_to_start_on_an_old_schema(engine):
 
 
 def test_every_business_table_is_tenant_owned():
-    identity = {"organizations", "users", "user_sessions", "auth_tokens", "alembic_version"}
+    identity = {"organizations", "users", "user_sessions", "auth_tokens", "alembic_version",
+                "worker_heartbeats"}   # platform tables: no tenant data
     missing = [t for t, tb in Base.metadata.tables.items()
                if t not in identity and "organization_id" not in tb.c]
     assert missing == [], f"tables without organization_id: {missing}"

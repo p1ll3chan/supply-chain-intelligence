@@ -46,3 +46,6 @@ backend/app/ml/models/*.pkl
 
 # Logs
 *.log
+
+# Local file storage (STORAGE_BACKEND=local)
+backend/storage/

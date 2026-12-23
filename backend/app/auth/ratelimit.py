@@ -1,15 +1,22 @@
 """
-Fixed-window rate limiter for authentication endpoints.
+Rate limiter for authentication endpoints.
 
-In-process memory: correct for one API process. With several instances, swap in the Redis
-implementation (Phase 5) behind the same `hit` interface; per-account lockout is stored in the
-database and already works across instances.
+With REDIS_URL set, counts are shared by every API process (fixed one-minute windows in
+Redis). Without it, an in-process sliding window: correct for a single API process.
+Per-account lockout is stored in the database and works across processes either way.
+If Redis is unreachable the limiter falls back to memory and logs a warning rather than
+locking everyone out.
 """
+import logging
 import threading
 import time
 from collections import defaultdict
 
 from fastapi import HTTPException, Request, status
+
+from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class RateLimiter:
@@ -31,7 +38,57 @@ class RateLimiter:
             self._hits.clear()
 
 
-limiter = RateLimiter()
+class RedisRateLimiter:
+    """Fixed window: one counter per key per window, expiring with the window."""
+    def __init__(self, client, prefix: str = "sci:rl:") -> None:
+        self.client = client
+        self.prefix = prefix
+
+    def hit(self, key: str, limit: int, window_seconds: int = 60) -> bool:
+        window = int(time.time() // window_seconds)
+        name = f"{self.prefix}{key}:{window}"
+        pipe = self.client.pipeline()
+        pipe.incr(name)
+        pipe.expire(name, window_seconds + 5)
+        count, _ = pipe.execute()
+        return int(count) <= limit
+
+    def reset(self) -> None:
+        for name in self.client.scan_iter(f"{self.prefix}*"):
+            self.client.delete(name)
+
+
+class _Limiter:
+    """Redis when configured, memory otherwise (and if Redis fails)."""
+    def __init__(self) -> None:
+        self.memory = RateLimiter()
+
+    def _redis(self):
+        if not get_settings().REDIS_URL:
+            return None
+        from app.core.redis_client import get_redis
+        return RedisRateLimiter(get_redis())
+
+    def hit(self, key: str, limit: int, window_seconds: int = 60) -> bool:
+        backend = self._redis()
+        if backend is not None:
+            try:
+                return backend.hit(key, limit, window_seconds)
+            except Exception as e:
+                logger.warning("Redis rate limiter unavailable (%s); using in-process limits", type(e).__name__)
+        return self.memory.hit(key, limit, window_seconds)
+
+    def reset(self) -> None:
+        self.memory.reset()
+        backend = self._redis()
+        if backend is not None:
+            try:
+                backend.reset()
+            except Exception:
+                pass
+
+
+limiter = _Limiter()
 
 
 def client_ip(request: Request) -> str:

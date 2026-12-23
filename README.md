@@ -100,7 +100,10 @@ delivery tracking works from pings you post.
 | `FLEETBASE_API_URL`, `FLEETBASE_API_KEY` | Delivery execution through [Fleetbase](docs/FLEETBASE.md) |
 | `FLEETBASE_SYNC_SECONDS` | Poll active Fleetbase deliveries every N seconds (default 20, 0 = off) |
 | `DATA_GOV_IN_API_KEY` | Udyam / MSME supplier data from data.gov.in |
-| `BUYER_COMPANY_NAME`, `BUYER_JURISDICTION` | Printed on generated paperwork |
+| `BUYER_COMPANY_NAME`, `BUYER_JURISDICTION` | Printed on generated paperwork (`BUYER_JURISDICTION` only for Indian workspaces) |
+| `AI_ALLOWED_MODELS` | Comma-separated models workspaces may choose in Settings → Preferences (default: the two models above) |
+| `PLANS_FILE` | Plans and limits (default `backend/app/billing/plans.json`; see [docs/SAAS_BILLING.md](docs/SAAS_BILLING.md)) |
+| `BILLING_PROVIDER` and `STRIPE_*` / `RAZORPAY_*` | Online plan changes. Empty = plans are changed by staff with `scripts/set_plan.py` |
 
 After changing the embedding model, re-embed stored documents (vectors from different models
 cannot be compared): `python scripts/reembed_documents.py`.
@@ -143,6 +146,8 @@ All endpoints are under `/api/v1`; full interactive docs at `http://localhost:80
 | Agent | `POST\|GET /agent/runs`, `GET /agent/runs/{id}` |
 | Tracking & disruptions | `POST /purchase-orders/{id}/shipment`, `POST /shipments/{id}/pings`, `GET /purchase-orders/{id}/tracking`, `GET /purchase-orders/{id}/disruption` |
 | Deliveries & Fleetbase | `GET /deliveries`, `GET\|POST /integrations/fleetbase/drivers`, `POST /purchase-orders/{id}/fleetbase-order\|-sync\|-dispatch\|-complete\|-fail`, `POST /integrations/fleetbase/webhook`, `GET /integrations/fleetbase/status` |
+| Workspace | `GET\|PUT /organizations/current/preferences`, `GET /organizations/current/preferences/options`, `GET\|POST /exchange-rates`, `GET /exchange-rates/convert`, `DELETE /exchange-rates/{id}` |
+| Plan & billing | `GET /billing`, `GET /billing/ai-usage`, `POST /billing/checkout`, `POST /billing/portal`, `POST /billing/webhooks/stripe`, `POST /billing/webhooks/razorpay` |
 | Arrival & risk | `POST /ml/train`, `GET /ml/purchase-orders/{id}/prediction`, `POST\|GET /purchase-orders/{id}/events`, `GET /purchase-orders/{id}/prediction-history`, `GET /purchase-orders/{id}/inventory-risk` |
 
 **PO status flow:** DRAFT → APPROVED → PLACED → IN_PROGRESS → DELIVERED, or CANCELLED from any
@@ -194,6 +199,10 @@ docs/
   service is connected.
 - **No ordering on supplier websites.** Orders go out by email.
 - **Fleetbase webhooks need a public URL.** Locally, auto-sync polling covers for them.
+- **Online payments have not been run against live Stripe or Razorpay.** Checkout and webhook
+  handling follow the providers' documented APIs and are tested with signed sample events; try
+  them in each provider's test mode before charging anyone ([docs/SAAS_BILLING.md](docs/SAAS_BILLING.md)).
+- **Exchange rates are entered by hand.** There is no rate feed yet.
 - **The GST table covers a few HSN headings only**; check rates with your accountant before
   relying on generated purchase orders.
 - **Accounts are email and password only.** No Google or Microsoft sign-in and no two-factor

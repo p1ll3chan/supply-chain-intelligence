@@ -40,13 +40,12 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             if route != "/metrics":
                 HTTP_REQUESTS.labels(request.method, route, str(status)).inc()
                 HTTP_LATENCY.labels(request.method, route).observe(elapsed)
-            org = getattr(request.state, "org", None)
             logger.info("%s %s %s %.1fms", request.method, request.url.path, status, elapsed * 1000, extra={
                 "method": request.method, "path": request.url.path, "status": status,
                 "duration_ms": round(elapsed * 1000, 1),
                 # the request context vars are reset below; carry the ids on this record
-                "organization_id": getattr(org, "organization", None) and org.organization.id,
-                "user_id": getattr(org, "user", None) and org.user.id,
+                "organization_id": getattr(request.state, "organization_id", None),
+                "user_id": getattr(request.state, "user_id", None),
             })
             for var, tok in zip((request_id_var, org_id_var, user_id_var), tokens):
                 var.reset(tok)

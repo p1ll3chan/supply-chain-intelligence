@@ -2,6 +2,9 @@
 Order Assistant backend behaviour: the agent still works when the AI provider is down, and
 ordering drafts a real purchase-order email (not an agreement review) that waits for approval.
 """
+from decimal import Decimal
+
+import pytest
 from app.models.procurement_document import CommunicationMessage, MessageStatus
 from app.models.purchase_order import POStatus
 from app.services.agent.agent import ProcurementAgent, ToolCallingLLM
@@ -102,15 +105,17 @@ class TestGstRate:
         assert gst_rate_for("52", {}) is None           # too short to match a heading
 
 
+@pytest.mark.usefixtures("india")
 def test_fabric_purchase_order_uses_5_percent(db, world):
     po = make_po(db, world["near"], world["component"], world["q_near"], status=POStatus.PLACED, qty=1000)
     doc = generate_document(db, DocumentType.PURCHASE_ORDER, world["near"].id, purchase_order_id=po.id)
     sub = po.total_value
     assert "GST @ 5% (est.)" in doc.content
-    assert f"Total (est.):       {sub * 1.05:,.2f}" in doc.content
+    assert f"Total (est.):       {sub * Decimal("1.05"):,.2f}" in doc.content
     assert "18%" not in doc.content
 
 
+@pytest.mark.usefixtures("india")
 def test_purchase_order_without_known_rate_shows_no_tax_figure(db, world):
     world["component"].hsn_code = "4819"
     db.commit()

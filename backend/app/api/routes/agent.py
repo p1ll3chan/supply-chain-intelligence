@@ -12,9 +12,10 @@ from app.services.agent.agent import ProcurementAgent, default_llm
 router = APIRouter(prefix="/agent", tags=["AI Agent"])
 
 
-def get_agent_llm():
-    """Dependency so tests (and future per-tenant config) can swap the model."""
-    return default_llm()
+def get_agent_llm(db: Session = Depends(get_db)):
+    """The organization's agent model (its AI preferences); a dependency so tests can swap it."""
+    from app.tenancy import preferences
+    return default_llm(preferences.of(db))
 
 
 @router.post("/runs", response_model=AgentRunResponse, status_code=status.HTTP_201_CREATED)
@@ -25,9 +26,17 @@ def run_agent(body: AgentRunRequest, request: Request, db: Session = Depends(get
     "Prepare the NDA and supply agreement" or "This order looks late, what should we do?".
     Everything it produces is a draft awaiting approval.
     """
+    from app import billing
+    billing.require_feature(db, "ai_supplier_intelligence")
+    if llm is not None:                       # the offline playbook uses no AI allowance
+        billing.consume(db, "ai_requests_per_month")
+        db.commit()                           # counted even if the run itself fails
     permissions = ROLE_PERMISSIONS.get(request.state.org.role, frozenset())
-    return ProcurementAgent(db, llm=llm, permissions=permissions).run(
-        body.goal, body.context.model_dump(exclude_none=True))
+    from app.services import ai_usage
+    with ai_usage.logged(db, "agent", llm, request.state.org.user.id, offline=llm is None):
+        run = ProcurementAgent(db, llm=llm, permissions=permissions).run(
+            body.goal, body.context.model_dump(exclude_none=True))
+    return run
 
 
 @router.get("/runs", response_model=List[AgentRunResponse])

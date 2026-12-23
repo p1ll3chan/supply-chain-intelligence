@@ -2,6 +2,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from app.core.money import Amount
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.procurement_document import DocumentStatus, DocumentType, MessageChannel
@@ -14,7 +15,7 @@ class ListingResponse(BaseModel):
     product_name: str
     category: Optional[str] = None
     hsn_code: Optional[str] = None
-    price: Optional[float] = None
+    price: Optional[Amount] = None
     price_unit: Optional[str] = None
     currency: str
     moq: Optional[float] = None

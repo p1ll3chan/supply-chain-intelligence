@@ -1,4 +1,4 @@
-from typing import Dict, List, Any
+from typing import Any, Callable, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.models.quotation import SupplierQuotation
@@ -83,9 +83,12 @@ def normalize_lower_is_better(value: float, min_value: float) -> float:
 def calculate_supplier_scores(
     quotations: List[SupplierQuotation],
     weights: Dict[str, float],
+    price_in: Optional[Callable[[Any], float]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Calculate normalized scores and final weighted score for each supplier.
+    `price_in(quotation)` returns the quote's price as a comparable number (in one currency);
+    by default quotes must all be in the same currency.
 
     Args:
         quotations: List of SupplierQuotation objects for the component.
@@ -99,16 +102,24 @@ def calculate_supplier_scores(
 
     # Add payment_terms as a normalized metric
     all_metrics = HIGHER_IS_BETTER + LOWER_IS_BETTER + ["payment_terms"]
+    if price_in is None:
+        currencies = {getattr(q, "currency", None) for q in quotations} - {None}
+        if len(currencies) > 1:
+            raise ValueError(f"Quotes are in different currencies ({', '.join(sorted(currencies))}); "
+                             "they can't be compared without exchange rates.")
+        price_in = lambda q: float(q.price)  # noqa: E731
+
+    def value_of(q, metric):
+        if metric == "payment_terms":
+            return parse_payment_terms(q.payment_terms)
+        return price_in(q) if metric == "price" else getattr(q, metric)
 
     # Extract values for each metric across all quotations
     metric_values = {}
     for metric in all_metrics:
         values = []
         for q in quotations:
-            if metric == "payment_terms":
-                values.append(parse_payment_terms(q.payment_terms))
-            else:
-                values.append(getattr(q, metric))
+            values.append(value_of(q, metric))
         metric_values[metric] = values
 
     # Calculate min/max for normalization
@@ -125,10 +136,7 @@ def calculate_supplier_scores(
         normalized_scores = {}
 
         for metric in all_metrics:
-            if metric == "payment_terms":
-                value = parse_payment_terms(q.payment_terms)
-            else:
-                value = getattr(q, metric)
+            value = value_of(q, metric)
 
             if metric in HIGHER_IS_BETTER or metric == "payment_terms":
                 max_val = metric_extremes[metric]["max"]
@@ -176,7 +184,7 @@ def score_suppliers_for_component(
         return []
 
     # Calculate scores
-    scored = calculate_supplier_scores(quotations, weights)
+    scored = calculate_supplier_scores(quotations, weights, price_in=_org_currency_price(db, quotations))
 
     # Store results in database
     stored_scores = []
@@ -209,3 +217,21 @@ def score_suppliers_for_component(
         }
         for record in stored_scores
     ]
+
+
+def _org_currency_price(db: Session, quotations) -> Callable[[Any], float]:
+    """Prices converted into the organization's currency at today's recorded rate, so quotes in
+    different currencies compare fairly. Refuses (ValueError -> 400) if a rate is missing."""
+    from datetime import date
+    from app.services.fx import find_rate, org_currency
+    currencies = {q.currency for q in quotations}
+    if len(currencies) == 1:
+        return lambda q: float(q.price)
+    target, today = org_currency(db), date.today()
+    rates = {}
+    for cur in currencies:
+        found = find_rate(db, cur, target, today)
+        if found is None:
+            raise ValueError(f"Add an exchange rate from {cur} to {target} to compare these quotes.")
+        rates[cur] = found[0]
+    return lambda q: float(q.price * rates[q.currency])

@@ -131,7 +131,15 @@ export function PurchaseOrdersSection() {
                         </td>
                         <td className="cell-muted">{po.supplier_name ?? `Supplier #${po.supplier_id}`}</td>
                         <td className="num">{formatNumber(po.quantity)}</td>
-                        <td className="num">{formatMoney(po.total_value, po.currency)}</td>
+                        <td className="num">
+                          {formatMoney(po.total_value, po.currency)}
+                          {po.org_currency && po.org_currency !== po.currency && po.total_value_org != null && (
+                            <span className="cell-muted cell-sub"
+                              title={`At ${po.fx_rate} ${po.org_currency} per ${po.currency}, rate of ${po.fx_rate_date}, fixed when the order was created`}>
+                              ≈ {formatMoney(po.total_value_org, po.org_currency)}
+                            </span>
+                          )}
+                        </td>
                         <td>
                           <Badge tone={STATUS_TONES[po.status] ?? 'neutral'}>{statusLabel(po.status)}</Badge>
                         </td>

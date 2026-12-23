@@ -1,10 +1,13 @@
 from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime
+from typing import Optional
+
+from app.core.money import Amount, Currency
 
 
 class QuotationCreate(BaseModel):
-    price: float = Field(..., gt=0, description="Price must be positive")
-    currency: str = Field(default="USD", min_length=3, max_length=3)
+    price: Amount = Field(..., gt=0, description="Unit price, in `currency`")
+    currency: Optional[Currency] = Field(default=None, description="ISO 4217; defaults to the organization's currency")
     lead_time_days: int = Field(..., gt=0, description="Lead time must be positive")
     quality_score: float = Field(..., ge=0, le=10, description="Quality score must be between 0 and 10")
     moq: int = Field(..., gt=0, description="MOQ must be positive")
@@ -15,6 +18,7 @@ class QuotationCreate(BaseModel):
 
 
 class QuotationResponse(QuotationCreate):
+    currency: str
     id: int
     rfq_id: int
     supplier_id: int

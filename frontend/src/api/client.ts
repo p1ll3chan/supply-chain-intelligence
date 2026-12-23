@@ -28,6 +28,11 @@ import type {
   InvitationPreview,
   NotificationList,
   AppNotification,
+  Preferences,
+  PreferenceOptions,
+  ExchangeRate,
+  BillingOverview,
+  AIUsageSummary,
 } from './types'
 
 const json = (body: unknown) => JSON.stringify(body)
@@ -84,6 +89,21 @@ export const authApi = {
   markNotificationRead: (id: number) =>
     request<AppNotification>(`/notifications/${id}/read`, { method: 'POST' }),
   markAllNotificationsRead: () => request<{ marked_read: number }>('/notifications/read-all', { method: 'POST' }),
+
+  preferences: () => request<Preferences>('/organizations/current/preferences'),
+  preferenceOptions: () => request<PreferenceOptions>('/organizations/current/preferences/options'),
+  updatePreferences: (p: Preferences) =>
+    request<Preferences>('/organizations/current/preferences', { method: 'PUT', body: json(p) }),
+
+  exchangeRates: () => request<ExchangeRate[]>('/exchange-rates'),
+  addExchangeRate: (r: { base_currency: string; quote_currency: string; rate: string; effective_date: string }) =>
+    request<ExchangeRate>('/exchange-rates', { method: 'POST', body: json(r) }),
+  deleteExchangeRate: (id: number) => request<void>(`/exchange-rates/${id}`, { method: 'DELETE' }),
+
+  billing: () => request<BillingOverview>('/billing'),
+  checkout: (plan: string) => request<{ url: string }>('/billing/checkout', { method: 'POST', body: json({ plan }) }),
+  billingPortal: () => request<{ url: string }>('/billing/portal', { method: 'POST' }),
+  aiUsage: () => request<AIUsageSummary>('/billing/ai-usage'),
 }
 
 const BASE = '/api/v1'
@@ -118,7 +138,7 @@ function authHeaders(method: string): Record<string, string> {
 async function failure(res: Response, fallback: string): Promise<ApiError> {
   const body = await res.json().catch(() => ({ detail: res.statusText }))
   const detail = typeof body.detail === 'string' ? body.detail
-    : Array.isArray(body.detail) ? body.detail.map((d: { msg?: string }) => d.msg).filter(Boolean).join('; ')
+    : Array.isArray(body.detail) ? body.detail.map((d: { msg?: string }) => d.msg?.replace(/^Value error, /, '')).filter(Boolean).join('; ')
     : ''
   if (res.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
   return new ApiError(detail || `${fallback}: ${res.status}`, res.status)

@@ -8,10 +8,11 @@ stored; only their SHA-256 hashes are.
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint,
+    JSON, Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import declared_attr, relationship
 
+from app.core.money import RateColumn
 from app.database.session import Base
 
 
@@ -232,3 +233,86 @@ class Notification(TenantOwned, Base):
     link = Column(String(300), nullable=True)                     # app hash route, e.g. #orders
     read_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+
+
+class ExchangeRate(TenantOwned, Base):
+    """A conversion rate an organization recorded: 1 `base_currency` = `rate` `quote_currency`,
+    valid from `effective_date`. Rates are entered by the organization (or a feed they set up);
+    purchase orders copy the rate they used, so editing rates never rewrites history."""
+    __tablename__ = "exchange_rates"
+    __table_args__ = (UniqueConstraint("organization_id", "base_currency", "quote_currency", "effective_date",
+                                       name="uq_exchange_rates_org_pair_date"),)
+
+    id = Column(Integer, primary_key=True)
+    base_currency = Column(String(3), nullable=False)
+    quote_currency = Column(String(3), nullable=False)
+    rate = Column(RateColumn, nullable=False)
+    effective_date = Column(Date, nullable=False)
+    source = Column(String(120), nullable=False, default="manual")
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class UsageCounter(TenantOwned, Base):
+    """How much of a monthly allowance an organization used (billing/entitlements)."""
+    __tablename__ = "usage_counters"
+    __table_args__ = (UniqueConstraint("organization_id", "metric", "period", name="uq_usage_counters_org_metric_period"),)
+
+    id = Column(Integer, primary_key=True)
+    metric = Column(String(60), nullable=False)          # e.g. ai_requests_per_month
+    period = Column(String(7), nullable=False)           # YYYY-MM, UTC
+    count = Column(Integer, nullable=False, default=0)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class Subscription(TenantOwned, Base):
+    """The organization's subscription as last reported by the payment provider. The provider is
+    the source of truth; this row is updated only from verified webhooks or by platform staff."""
+    __tablename__ = "subscriptions"
+    __table_args__ = (UniqueConstraint("organization_id", name="uq_subscriptions_org"),)
+
+    id = Column(Integer, primary_key=True)
+    plan = Column(String(40), nullable=False)
+    status = Column(String(30), nullable=False)          # trialing, active, past_due, canceled, manual...
+    provider = Column(String(20), nullable=False)        # stripe, razorpay, manual
+    provider_customer_id = Column(String(120), nullable=True)
+    provider_subscription_id = Column(String(120), nullable=True, index=True)
+    current_period_end = Column(DateTime(timezone=True), nullable=True)
+    cancel_at_period_end = Column(Boolean, nullable=False, default=False)
+    # When the provider created the last event applied here: older events arriving late are skipped
+    last_event_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class AIUsageEvent(TenantOwned, Base):
+    """One AI request: who, which feature and model, outcome, time and tokens (when reported).
+    Prompts and answers are not stored here; they may contain supplier or business data."""
+    __tablename__ = "ai_usage_events"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    feature = Column(String(40), nullable=False)        # agent | supplier_report
+    provider = Column(String(40), nullable=True)
+    model = Column(String(120), nullable=True)
+    status = Column(String(20), nullable=False)         # ok | error | offline
+    latency_ms = Column(Integer, nullable=True)
+    input_tokens = Column(Integer, nullable=True)
+    output_tokens = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+
+
+class BillingEvent(Base):
+    """Every payment-provider webhook received (platform table). The unique event id makes
+    processing idempotent: providers retry, and a replayed event is recorded once."""
+    __tablename__ = "billing_events"
+    __table_args__ = (UniqueConstraint("provider", "event_id", name="uq_billing_events_provider_event"),)
+
+    id = Column(Integer, primary_key=True)
+    provider = Column(String(20), nullable=False)
+    event_id = Column(String(120), nullable=False)
+    event_type = Column(String(80), nullable=False)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True)
+    status = Column(String(20), nullable=False, default="received")   # processed, ignored, failed
+    detail = Column(Text, nullable=True)
+    received_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)

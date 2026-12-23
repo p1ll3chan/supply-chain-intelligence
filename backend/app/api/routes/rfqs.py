@@ -8,6 +8,7 @@ from app.services.rfq_service import RFQService
 from app.services.automation.adapter import MockN8nAdapter
 from app.models.rfq import RFQ
 from app.models.quotation import SupplierQuotation
+from app.services.fx import org_currency
 
 router = APIRouter(prefix="/rfqs", tags=["RFQs"])
 
@@ -57,7 +58,7 @@ def submit_quotation(rfq_id: int, quotation_in: QuotationCreate, db: Session = D
         rfq_id=rfq_id,
         supplier_id=rfq.supplier_id,
         price=quotation_in.price,
-        currency=quotation_in.currency,
+        currency=quotation_in.currency or org_currency(db),
         lead_time_days=quotation_in.lead_time_days,
         quality_score=quotation_in.quality_score,
         moq=quotation_in.moq,

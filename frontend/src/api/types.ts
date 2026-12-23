@@ -54,6 +54,11 @@ export interface PurchaseOrder {
   updated_at: string | null
   /** Currency of the supplier's quotation */
   currency?: string
+  /** Snapshot in the workspace's currency, taken when the order was created (null: no rate on file) */
+  org_currency?: string | null
+  fx_rate?: number | null
+  fx_rate_date?: string | null
+  total_value_org?: number | null
   supplier_name?: string | null
 }
 
@@ -403,4 +408,58 @@ export interface AppNotification {
 export interface NotificationList {
   unread: number
   items: AppNotification[]
+}
+
+export interface Preferences {
+  scoring_weights: Record<string, number>
+  risk: { watch_delay_probability: number; act_after_delay_days: number }
+  ai: { enabled: boolean; report_model: string | null; agent_model: string | null }
+  procurement: { default_payment_days: number }
+}
+
+export interface PreferenceOptions {
+  scoring_metrics: string[]
+  ai_models: string[]
+  default_models: { report: string; agent: string }
+}
+
+export interface ExchangeRate {
+  id: number
+  base_currency: string
+  quote_currency: string
+  rate: string | number
+  effective_date: string
+  source: string
+  created_at: string
+}
+
+export interface PlanInfo {
+  code: string
+  name: string
+  description: string
+  features: string[]
+  limits: Record<string, number | null>
+  self_serve: boolean
+  available_online: boolean
+}
+
+export interface BillingOverview {
+  plan: PlanInfo
+  usage: Record<string, number>
+  period: string
+  subscription: {
+    plan: string
+    status: string
+    provider: string
+    current_period_end: string | null
+    cancel_at_period_end: boolean
+    can_manage_online: boolean
+  } | null
+  plans: PlanInfo[]
+  payments_enabled: boolean
+}
+
+export interface AIUsageSummary {
+  days: number
+  by_feature: { feature: string; status: string; requests: number; input_tokens: number; output_tokens: number; avg_latency_ms: number | null }[]
 }

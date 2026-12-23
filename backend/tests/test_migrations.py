@@ -6,6 +6,7 @@ Runs on SQLite always. Set TEST_POSTGRES_URL (a database the tests may wipe, e.g
 postgresql://postgres:pw@127.0.0.1:55432/sci_test) to run the same tests on Postgres too.
 """
 import os
+from decimal import Decimal
 
 import pytest
 from alembic import command
@@ -145,3 +146,41 @@ def test_every_business_table_is_tenant_owned():
     missing = [t for t, tb in Base.metadata.tables.items()
                if t not in identity and "organization_id" not in tb.c]
     assert missing == [], f"tables without organization_id: {missing}"
+
+
+def test_money_migration_keeps_amounts_and_gives_every_po_a_currency(engine):
+    """0006 on real rows: floats become exact NUMERIC, each PO takes its quotation's currency
+    (or the organization's default when the quotation's code is not valid ISO 4217)."""
+    _run(engine, "upgrade", "0005")
+    with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            conn.execute(text("SET LOCAL app.system = 'on'"))
+        x = lambda sql: conn.execute(text(sql))  # noqa: E731
+        x("INSERT INTO organizations (id, name, slug, default_currency, timezone, measurement_system, settings, plan, "
+          "status, created_at, updated_at) VALUES (7, 'Org', 'org', 'INR', 'UTC', 'metric', '{}', 'starter', 'active', "
+          "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+        x("INSERT INTO components (id, organization_id, component_name, component_category, quantity_required, unit, required_date) "
+          "VALUES (1, 7, 'Fabric', 'Textiles', 5000, 'm', '2027-01-08')")
+        x("INSERT INTO suppliers (id, organization_id, supplier_name, is_verified) VALUES (1, 7, 'Mill', false)")
+        x("INSERT INTO rfqs (id, organization_id, component_id, supplier_id, quantity_requested, status) "
+          "VALUES (1, 7, 1, 1, 5000, 'SENT')")
+        for qid, cur in ((1, "eur"), (2, "rupees")):
+            x(f"INSERT INTO supplier_quotations (id, organization_id, rfq_id, supplier_id, price, currency, lead_time_days, "
+              f"quality_score, moq, financial_stability_score, sustainability_score, payment_terms, capacity_flexibility_score) "
+              f"VALUES ({qid}, 7, 1, 1, 145.35, '{cur}', 7, 9, 100, 8, 8, 'Net 30', 8)")
+        for pid, qid in ((1, 1), (2, 2)):
+            x(f"INSERT INTO purchase_orders (id, organization_id, po_number, component_id, supplier_id, quotation_id, quantity, "
+              f"unit_price, total_value, required_inventory_date, status) "
+              f"VALUES ({pid}, 7, 'PO-{pid}', 1, 1, {qid}, 5000, 145.35, 726750.0, '2027-01-08', 'DRAFT')")
+    _run(engine, "upgrade", "head")
+    with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            conn.execute(text("SET LOCAL app.system = 'on'"))
+        # 0007: existing organizations keep every feature they had
+        assert conn.execute(text("SELECT plan FROM organizations WHERE id = 7")).scalar() == "professional"
+        rows = conn.execute(text("SELECT id, currency, unit_price, total_value FROM purchase_orders ORDER BY id")).all()
+        quotes = conn.execute(text("SELECT currency FROM supplier_quotations ORDER BY id")).scalars().all()
+    assert [(r[0], r[1]) for r in rows] == [(1, "EUR"), (2, "INR")]
+    assert quotes == ["EUR", "INR"]
+    assert all(Decimal(str(r[2])) == Decimal("145.35") and Decimal(str(r[3])) == Decimal("726750") for r in rows)
+    assert _schema_diff(engine) == []

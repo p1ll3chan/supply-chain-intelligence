@@ -250,6 +250,7 @@ class TestRecommendations:
 
 
 # ---------------------------------------------------------------- paperwork & messages
+@pytest.mark.usefixtures("india")   # Indian paperwork: GST, MSMED Act
 class TestPaperwork:
     def test_supply_agreement_caps_payment_for_msme(self, client, world):
         r = client.post("/api/v1/paperwork", json={"doc_type": "SUPPLY_AGREEMENT", "supplier_id": world["near"].id,

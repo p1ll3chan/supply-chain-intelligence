@@ -5,6 +5,7 @@ import type { AuditEntry } from '../api/types'
 import { OrganizationForm } from '../auth/OrganizationForm'
 import { useSession } from '../auth/session'
 import { Badge, Card, PageHeader } from './ui'
+import { ExchangeRatesCard, PlanCard, PreferencesCard } from './WorkspaceSettings'
 
 function when(value: string): string {
   return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -47,6 +48,9 @@ export function SettingsPage() {
           }}
         />
       </Card>
+      <PlanCard />
+      <PreferencesCard />
+      <ExchangeRatesCard />
       {canAudit && (
         <Card title="Audit log" subtitle="Sign-ins, membership and settings changes in this workspace (latest first).">
           {auditError && <p className="form-message form-error">{auditError}</p>}

@@ -6,6 +6,9 @@ import hashlib
 import hmac
 import secrets
 from datetime import datetime, timezone
+from typing import Annotated
+
+from pydantic import AfterValidator
 
 
 def new_token() -> str:
@@ -25,6 +28,10 @@ def as_utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+# For response models: a stored timestamp, always sent with its UTC offset
+UTCDateTime = Annotated[datetime, AfterValidator(as_utc)]
 
 
 def utcnow() -> datetime:

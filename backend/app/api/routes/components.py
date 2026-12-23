@@ -30,6 +30,8 @@ async def import_components(
     content = await file.read()
     if len(content) > limit:
         raise HTTPException(status_code=413, detail=f"File is larger than {get_settings().MAX_UPLOAD_MB} MB.")
+    from app import billing
+    billing.consume(db, "bom_imports_per_month")      # rolled back with the import if it fails
     valid_components_schemas, errors = parse_components_excel(content)
 
     if errors:

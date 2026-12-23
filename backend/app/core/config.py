@@ -35,6 +35,19 @@ class Settings(BaseSettings):
     OPENROUTER_REPORT_MODEL: str = "anthropic/claude-haiku-5.5"       # fast, cheap, follows format
     OPENROUTER_AGENT_MODEL: str = "anthropic/claude-sonnet-5.5"       # reliable multi-step tool use
     OPENROUTER_EMBEDDING_MODEL: str = "openai/text-embedding-3-small"  # 1536-dim, cheap
+    # Extra models organizations may pick in their AI preferences (comma-separated OpenRouter ids).
+    # The two defaults above are always allowed. Keeps tenants from choosing arbitrarily costly models.
+    AI_ALLOWED_MODELS: str = ""
+
+    # Plans and billing (docs/SAAS_BILLING.md). Payment providers are optional: without them,
+    # plans are changed by platform staff with scripts/set_plan.py.
+    PLANS_FILE: str = ""                     # default: app/billing/plans.json
+    BILLING_PROVIDER: str = ""               # stripe | razorpay | "" (none)
+    STRIPE_SECRET_KEY: str = ""
+    STRIPE_WEBHOOK_SECRET: str = ""
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_WEBHOOK_SECRET: str = ""
 
     # Report LLM: "auto" (OpenRouter if its key is set, else offline), "openrouter", "openai",
     # "anthropic" (Claude direct) or "mock" (always offline).

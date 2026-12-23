@@ -48,7 +48,7 @@ def member_client(org_id: int, email: str, role: str = Role.OWNER) -> TestClient
 def new_org(name: str) -> int:
     s = TestingSessionLocal()
     org = Organization(name=name, slug=name.lower().replace(" ", "-"), default_currency="USD", timezone="UTC",
-                       settings={})
+                       settings={}, plan="enterprise")    # every feature; plan limits are tested in test_billing
     s.add(org)
     s.commit()
     org_id = org.id
@@ -333,7 +333,8 @@ def test_every_business_route_requires_sign_in(client):
     app.dependency_overrides[get_db] = override_get_db
     open_routes = []
     for path, ops in app.openapi()["paths"].items():
-        if any(x in path for x in ("/auth/", "/invitations", "/health", "/fleetbase/webhook", "/metrics")) or path == "/":
+        if any(x in path for x in ("/auth/", "/invitations", "/health", "/fleetbase/webhook", "/billing/webhooks",
+                                   "/metrics")) or path == "/":
             continue
         for method in ops:
             r = anon.request(method.upper(), re.sub(r"\{[^}]+\}", "1", path), json={})

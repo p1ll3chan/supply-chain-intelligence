@@ -13,6 +13,8 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from app.regional import rules_for_current_org
+
 from app.models.buyer import BuyerProfile
 from app.models.component import Component
 from app.models.purchase_order import PurchaseOrder, POStatus
@@ -124,7 +126,7 @@ def recommend_suppliers(db: Session, component_id: int, buyer: Optional[BuyerPro
             if missing:
                 reasons.append(f"missing certification: {', '.join(missing)}")
             if buyer.verified_only and not s.is_verified:
-                reasons.append("no GSTIN/Udyam registration on file")
+                reasons.append(rules_for_current_org(db).verification_note())
         if reasons:
             excluded.append({"supplier_id": s.id, "supplier_name": s.supplier_name, "reasons": reasons})
             continue
@@ -136,6 +138,7 @@ def recommend_suppliers(db: Session, component_id: int, buyer: Optional[BuyerPro
         price = quote.price if quote else (listing.price if listing and listing.price else None)
         if not quote and price is not None:
             estimated.append("price (marketplace listing, not a quote)")
+        price_currency = (quote.currency if quote else listing.currency) if price is not None else None
 
         if quote:
             lead_time = float(quote.lead_time_days)
@@ -167,10 +170,13 @@ def recommend_suppliers(db: Session, component_id: int, buyer: Optional[BuyerPro
                                          supplier_id=s.id, top_k=2)
         rows.append({
             "supplier": s, "link": link, "quote": quote, "listing": listing, "estimated": estimated,
+            "price_currency": price_currency,
             "metrics": {"price": price, "lead_time": lead_time, "quality": quality, "reliability": reliability,
                         "distance": distance, "sustainability": sustainability},
             "evidence": evidence, "risk": _risk_from_evidence(evidence),
         })
+
+    _comparable_prices(db, rows)
 
     # Normalise each metric to 0..100 across candidates (missing value -> neutral 50)
     for metric in ("price", "lead_time", "quality", "reliability", "distance", "sustainability"):
@@ -262,3 +268,27 @@ def _explain(row: Dict[str, Any], priorities: Dict[str, float], bonuses: Dict[st
     if row["estimated"]:
         parts.append("estimated (request a quote to confirm): " + ", ".join(row["estimated"]))
     return ("; ".join(parts) + ".") if parts else "Average across your priorities."
+
+
+def _comparable_prices(db: Session, rows) -> None:
+    """Make prices comparable for ranking. All in one currency: compare as they are. Mixed:
+    convert into the organization's currency at today's recorded rate; a price with no rate is
+    left out (neutral score) and the row says why. Ranking only: nothing here is stored."""
+    from datetime import date
+    from app.services.fx import find_rate, org_currency
+    currencies = {r["price_currency"] for r in rows if r["metrics"]["price"] is not None}
+    if len(currencies) <= 1:
+        for r in rows:
+            if r["metrics"]["price"] is not None:
+                r["metrics"]["price"] = float(r["metrics"]["price"])
+        return
+    target, today = org_currency(db), date.today()
+    for r in rows:
+        if r["metrics"]["price"] is None:
+            continue
+        found = find_rate(db, r["price_currency"], target, today)
+        if found is None:
+            r["metrics"]["price"] = None
+            r["estimated"].append(f"price left out (quoted in {r['price_currency']}, no exchange rate to {target})")
+        else:
+            r["metrics"]["price"] = float(r["metrics"]["price"] * found[0])

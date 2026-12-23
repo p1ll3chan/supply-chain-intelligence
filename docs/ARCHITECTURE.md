@@ -142,6 +142,6 @@ Germany never sees Indian GST.
 | 3 | Automatic tenant scoping, RLS, tenant-aware routes, vector search and background jobs | Done: every business route needs a member and a permission; 27 isolation tests with two organizations (see MULTI_TENANCY.md). |
 | 4 | Frontend sign-in, onboarding, organization switcher, members, settings | Done: sign-in, registration, email links, onboarding, workspace switcher, Team, Settings and Account pages; 37 frontend tests |
 | 5 | Redis, worker process, object storage, notifications, observability | Done: database-backed job queue and worker (jobs run inside their organization), Redis rate limits, local/S3 storage, in-app notifications, request ids, JSON logs, Prometheus metrics, liveness/readiness (see OPERATIONS.md) |
-| 6 | Currencies, time zones, units, regional tax, plans and entitlements | Limits enforced per plan |
+| 6 | Currencies, time zones, units, regional tax, plans and entitlements | Done: exact decimal money with ISO 4217 currencies, a currency per order and an exchange-rate snapshot that later rate changes never alter, regional rules (generic plus India: GST, MSME, BIS), per-organization preferences (scoring weights, risk thresholds, AI model and on/off), plans and limits from a JSON file, Stripe and Razorpay checkout and verified webhooks (not yet run against the live providers), an AI request log (see SAAS_BILLING.md) |
 | 7 | Production Docker, CI/CD, staging, backups | Pipeline green; restore tested |
 | 8 | Full verification with two organizations end to end | Definition of done met |

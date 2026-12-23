@@ -1,6 +1,10 @@
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
-from typing import Optional
+from decimal import Decimal
+from typing import Optional, Union
+
+from app.core.money import format_money, line_total, to_decimal
+from app.services import fx
 
 from app.models.purchase_order import PurchaseOrder, POStatus
 from app.models.component import Component
@@ -23,7 +27,7 @@ def create_purchase_order(
     supplier_id: int,
     quotation_id: int,
     quantity: float,
-    unit_price: float,
+    unit_price: Union[Decimal, float, str],
     required_inventory_date: datetime,
     promised_delivery_date: Optional[datetime] = None,
 ) -> PurchaseOrder:
@@ -65,8 +69,11 @@ def create_purchase_order(
             f"Quotation {quotation_id} does not belong to supplier {supplier_id}."
         )
 
-    # Calculate total value
-    total_value = quantity * unit_price
+    # Exact total in the quotation's currency; the PO keeps that currency for good
+    currency = quotation.currency
+    unit_price = to_decimal(unit_price)
+    total_value = line_total(quantity, unit_price, currency)
+    conversion = fx.snapshot(db, total_value, currency, datetime.now(timezone.utc).date())
 
     # Generate PO number
     po_number = generate_po_number(db)
@@ -77,8 +84,10 @@ def create_purchase_order(
         supplier_id=supplier_id,
         quotation_id=quotation_id,
         quantity=quantity,
+        currency=currency,
         unit_price=unit_price,
         total_value=total_value,
+        **conversion,
         required_inventory_date=required_inventory_date,
         promised_delivery_date=promised_delivery_date,
         status=POStatus.DRAFT,
@@ -88,7 +97,7 @@ def create_purchase_order(
     from app.services.notifications.inbox import notify
     notify(db, "po.needs_approval", f"{po_number} needs approval",
            permissions=[Perm.PO_APPROVE], link="#orders", email=True,
-           body=f"{supplier.supplier_name}: {quantity:g} × {component.component_name}, total {total_value:,.2f}.")
+           body=f"{supplier.supplier_name}: {quantity:g} × {component.component_name}, total {format_money(total_value, currency)}.")
     db.commit()
     db.refresh(po)
     return po

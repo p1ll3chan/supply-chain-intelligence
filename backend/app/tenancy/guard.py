@@ -24,6 +24,16 @@ PUBLIC = "public"   # no session; the handler authenticates the caller itself (s
 ROUTE_PERMISSIONS: dict[tuple[str, str], str] = {
     # Components / BOM
     ("POST", "/components/import"): Perm.BOM_MANAGE,
+    # Plan and payments: owners and admins with billing rights; webhooks prove themselves by signature
+    ("GET", "/billing"): Perm.ORG_VIEW,
+    ("GET", "/billing/ai-usage"): Perm.ORG_VIEW,
+    ("POST", "/billing/checkout"): Perm.ORG_BILLING,
+    ("POST", "/billing/portal"): Perm.ORG_BILLING,
+    ("POST", "/billing/webhooks/stripe"): PUBLIC,
+    ("POST", "/billing/webhooks/razorpay"): PUBLIC,
+    # Exchange rates feed every converted figure: organization admins only
+    ("POST", "/exchange-rates"): Perm.ORG_MANAGE,
+    ("DELETE", "/exchange-rates/{rate_id}"): Perm.ORG_MANAGE,
     # Your own notifications: any member may mark them read
     ("POST", "/notifications/{notification_id}/read"): Perm.DATA_VIEW,
     ("POST", "/notifications/read-all"): Perm.DATA_VIEW,
@@ -95,4 +105,7 @@ def tenant_guard(request: Request, db: Session = Depends(get_db)) -> None:
     if not ctx.can(permission):
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Your role ({ctx.role}) does not allow this.")
     request.state.org = ctx
+    # Plain ids for code that runs after the session closes (request logging): ORM objects
+    # expired by a commit can't be reloaded then
+    request.state.organization_id, request.state.user_id = ctx.organization.id, user.id
     set_tenant(db, ctx.organization.id)

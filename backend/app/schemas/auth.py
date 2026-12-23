@@ -6,6 +6,7 @@ from zoneinfo import available_timezones
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.auth.tokens import UTCDateTime
 from app.models.tenancy import Role
 
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
@@ -118,7 +119,8 @@ class _OrgFields(BaseModel):
         if v is None:
             return v
         v = v.strip().upper()
-        if not re.fullmatch(r"[A-Z]{2}", v):
+        from app.core.countries import COUNTRIES
+        if v not in COUNTRIES:
             raise ValueError("Use a two-letter ISO 3166 country code, e.g. IN or DE.")
         return v
 
@@ -128,7 +130,8 @@ class _OrgFields(BaseModel):
         if v is None:
             return v
         v = v.strip().upper()
-        if not re.fullmatch(r"[A-Z]{3}", v):
+        from app.core.money import CURRENCIES
+        if v not in CURRENCIES:
             raise ValueError("Use a three-letter ISO 4217 currency code, e.g. INR or EUR.")
         return v
 
@@ -137,6 +140,18 @@ class _OrgFields(BaseModel):
     def _tz(cls, v):
         if v is not None and v not in _TIMEZONES:
             raise ValueError("Use an IANA time zone, e.g. Asia/Kolkata or Europe/Berlin.")
+        return v
+
+    @field_validator("tax_jurisdiction")
+    @classmethod
+    def _jurisdiction(cls, v):
+        """Country, optionally with a subdivision (ISO 3166-2 style): IN, IN-KA, US-CA, DE-BY."""
+        if v in (None, ""):
+            return None
+        v = v.strip().upper()
+        from app.core.countries import COUNTRIES
+        if not re.fullmatch(r"[A-Z]{2}(-[A-Z0-9]{1,3})?", v) or v[:2] not in COUNTRIES:
+            raise ValueError("Use a country code, optionally with a region: IN, IN-KA, US-CA.")
         return v
 
     @field_validator("measurement_system")
@@ -228,7 +243,7 @@ class AuditLogOut(BaseModel):
     entity_id: Optional[str]
     details: Optional[dict]
     ip_address: Optional[str]
-    created_at: datetime
+    created_at: UTCDateTime
 
 
 class InvitationPreviewOut(BaseModel):

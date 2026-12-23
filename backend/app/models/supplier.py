@@ -1,6 +1,7 @@
 from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Boolean, JSON, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+from app.core.money import MoneyColumn
 from app.database.session import Base
 from app.models.tenancy import TenantOwned
 
@@ -17,7 +18,10 @@ class Supplier(TenantOwned, Base):
     location = Column(String, nullable=True)
     discovered_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    # Business identity (India)
+    # Business identity. tax_id is the country's business tax number (VAT, EIN, ABN...);
+    # gstin/udyam_number are the Indian registrations used by the India regional module.
+    country = Column(String(2), index=True, nullable=True)   # ISO 3166-1 alpha-2
+    tax_id = Column(String(40), nullable=True)
     gstin = Column(String, index=True, nullable=True)
     udyam_number = Column(String, index=True, nullable=True)
     enterprise_type = Column(String, nullable=True)   # micro, small, medium, large
@@ -29,7 +33,7 @@ class Supplier(TenantOwned, Base):
     city = Column(String, index=True, nullable=True)
     district = Column(String, nullable=True)
     state = Column(String, index=True, nullable=True)
-    pincode = Column(String, nullable=True)
+    pincode = Column(String, nullable=True)           # postal code (PIN code in India)
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
 
@@ -75,9 +79,9 @@ class SupplierListing(TenantOwned, Base):
     product_name = Column(String, index=True, nullable=False)
     category = Column(String, index=True, nullable=True)
     hsn_code = Column(String, nullable=True)
-    price = Column(Float, nullable=True)
+    price = Column(MoneyColumn, nullable=True)
     price_unit = Column(String, nullable=True)        # per kg, per piece, per metre...
-    currency = Column(String, nullable=False, default="INR")
+    currency = Column(String(3), nullable=False, default="INR")   # ISO 4217
     moq = Column(Float, nullable=True)
     moq_unit = Column(String, nullable=True)
     source = Column(String, nullable=True)

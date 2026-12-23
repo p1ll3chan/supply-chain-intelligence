@@ -131,8 +131,9 @@ def tenant():
     from app.models.tenancy import Organization, OrganizationMembership, Role, User, UserSession
     s = TestingSessionLocal()
     try:
+        # Enterprise: the tests exercise every feature; plan limits have their own tests (test_billing.py)
         org = Organization(name="Test Manufacturing", slug="test-manufacturing", default_currency="USD",
-                           timezone="UTC", settings={})
+                           timezone="UTC", settings={}, plan="enterprise")
         user = User(email="owner@tests.example", full_name="Test Owner", email_verified_at=utcnow())
         s.add_all([org, user])
         s.flush()
@@ -151,6 +152,15 @@ def client(tenant) -> TestClient:
     """TestClient signed in as the default organization's owner (Bearer session, no CSRF needed)."""
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app, headers={"Authorization": f"Bearer {tenant['token']}"}) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def anon_client(tenant) -> TestClient:
+    """TestClient with no session: what a payment provider's webhook call looks like."""
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
 
@@ -202,3 +212,17 @@ def settings():
     yield s
     for k, v in saved.items():
         setattr(s, k, v)
+
+
+
+@pytest.fixture()
+def india(tenant):
+    """Make the test organization Indian (country IN, Karnataka), for tests of the India regional
+    module: GST/HSN, GSTIN/Udyam, MSMED Act wording."""
+    from app.models.tenancy import Organization
+    s = TestingSessionLocal()
+    org = s.get(Organization, tenant["organization_id"])
+    org.country, org.tax_jurisdiction = "IN", "IN-KA"
+    s.commit()
+    s.close()
+    return tenant

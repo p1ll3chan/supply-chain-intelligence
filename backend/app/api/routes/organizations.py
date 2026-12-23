@@ -26,7 +26,10 @@ from app.schemas.auth import (
     AuditLogOut, CurrentOrganizationOut, InvitationIn, InvitationOut, InvitationPreviewOut, MemberOut, MessageOut,
     OrganizationCreateIn, OrganizationOut, OrganizationUpdateIn, RoleIn, TokenIn,
 )
+from app import billing
 from app.services import audit
+from app.tenancy import preferences
+from app.tenancy.preferences import Preferences
 from app.services.notifications.email import send_email
 
 router = APIRouter(tags=["Organizations"])
@@ -73,7 +76,7 @@ def create_organization(body: OrganizationCreateIn, request: Request, user: User
         name=body.name.strip(), slug=_slug(db, body.name), country=body.country,
         default_currency=body.default_currency or "USD", timezone=body.timezone or "UTC",
         measurement_system=body.measurement_system or "metric", tax_jurisdiction=body.tax_jurisdiction,
-        settings={},
+        settings={}, plan=billing.default_plan_code(),
     )
     db.add(org)
     db.flush()
@@ -102,6 +105,38 @@ def update_current_organization(body: OrganizationUpdateIn, request: Request,
                  details={"fields": sorted(changes)}, request=request)
     db.commit()
     return _current_out(ctx)
+
+
+# --- preferences -----------------------------------------------------------------------------
+
+@router.get("/organizations/current/preferences", response_model=Preferences)
+def get_preferences(ctx: OrgContext = Depends(require(Perm.ORG_VIEW))):
+    """Scoring weights, risk thresholds, AI and procurement defaults (missing keys: defaults)."""
+    return preferences.parse(ctx.organization.settings)
+
+
+@router.get("/organizations/current/preferences/options")
+def preference_options(ctx: OrgContext = Depends(require(Perm.ORG_VIEW))):
+    """What the settings form can offer: scoring metrics and the AI models this platform allows."""
+    s = get_settings()
+    return {"scoring_metrics": list(preferences.SCORING_METRICS),
+            "ai_models": sorted(preferences.allowed_models()),
+            "default_models": {"report": s.OPENROUTER_REPORT_MODEL, "agent": s.OPENROUTER_AGENT_MODEL}}
+
+
+@router.put("/organizations/current/preferences", response_model=Preferences)
+def update_preferences(body: Preferences, request: Request,
+                       ctx: OrgContext = Depends(require(Perm.ORG_MANAGE)), db: Session = Depends(get_db)):
+    before = preferences.parse(ctx.organization.settings).model_dump()
+    after = body.model_dump()
+    # assign a new dict so the JSON column is marked as changed
+    ctx.organization.settings = {**(ctx.organization.settings or {}), "preferences": after}
+    changed = sorted(k for k in after if after[k] != before.get(k))
+    audit.record(db, "organization.preferences_updated", organization_id=ctx.organization.id,
+                 actor_user_id=ctx.user.id, details={"sections": changed}, request=request)
+    db.commit()
+    preferences.forget(db)
+    return body
 
 
 # --- members ---------------------------------------------------------------------------------
@@ -174,6 +209,13 @@ def invite(body: InvitationIn, request: Request, ctx: OrgContext = Depends(requi
                        OrganizationMembership.status == "active").first())
     if already is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "This person is already a member.")
+    # a re-invitation replaces the pending one below, so it doesn't need a second seat
+    reinvite = (db.query(OrganizationInvitation)
+                .filter(OrganizationInvitation.organization_id == ctx.organization.id,
+                        OrganizationInvitation.email == body.email, OrganizationInvitation.accepted_at.is_(None),
+                        OrganizationInvitation.revoked_at.is_(None), OrganizationInvitation.expires_at > utcnow())
+                .first() is not None)
+    billing.check_count(db, "members", billing.seats_used(db, ctx.organization.id), adding=0 if reinvite else 1)
     now = utcnow()
     db.query(OrganizationInvitation).filter(   # one pending invitation per address
         OrganizationInvitation.organization_id == ctx.organization.id, OrganizationInvitation.email == body.email,

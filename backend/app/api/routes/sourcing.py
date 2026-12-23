@@ -1,5 +1,6 @@
 from typing import List, Optional
 
+from app.billing import PlanLimitReached
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
@@ -32,6 +33,8 @@ async def import_suppliers(source: str = Form(...), file: UploadFile = File(...)
         df = read_table(content, file.filename or "")
     except ValueError as e:
         raise HTTPException(400, str(e))
+    except PlanLimitReached:
+        raise                                   # 402, handled app-wide
     except Exception as e:
         raise HTTPException(400, f"Could not read file: {e}")
     records, errors = parse_supplier_records(df, source)

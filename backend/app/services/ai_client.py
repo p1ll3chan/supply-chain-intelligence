@@ -15,8 +15,9 @@ Purpose = Literal["report", "agent", "embedding"]
 APP_TITLE = "Supply Chain Intelligence"
 
 
-def openrouter_client(purpose: Purpose) -> Optional[Tuple[object, str]]:
-    """(client, model) for this job via OpenRouter, or None when no OpenRouter key is set."""
+def openrouter_client(purpose: Purpose, model: Optional[str] = None) -> Optional[Tuple[object, str]]:
+    """(client, model) for this job via OpenRouter, or None when no OpenRouter key is set.
+    `model` overrides the platform default (an organization's choice, already allow-listed)."""
     s = get_settings()
     if not s.OPENROUTER_API_KEY:
         return None
@@ -28,6 +29,15 @@ def openrouter_client(purpose: Purpose) -> Optional[Tuple[object, str]]:
         max_retries=3,      # free-tier keys are rate limited; the SDK backs off on 429/5xx
         timeout=90,
     )
-    model = {"report": s.OPENROUTER_REPORT_MODEL, "agent": s.OPENROUTER_AGENT_MODEL,
-             "embedding": s.OPENROUTER_EMBEDDING_MODEL}[purpose]
+    model = model or {"report": s.OPENROUTER_REPORT_MODEL, "agent": s.OPENROUTER_AGENT_MODEL,
+                      "embedding": s.OPENROUTER_EMBEDDING_MODEL}[purpose]
     return client, model
+
+
+def record_tokens(holder, response) -> None:
+    """Add a response's token counts (when the provider reports them) to holder.tokens_in/out."""
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return
+    holder.tokens_in = (getattr(holder, "tokens_in", 0) or 0) + (getattr(usage, "prompt_tokens", 0) or 0)
+    holder.tokens_out = (getattr(holder, "tokens_out", 0) or 0) + (getattr(usage, "completion_tokens", 0) or 0)

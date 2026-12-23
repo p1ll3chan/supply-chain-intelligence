@@ -1,6 +1,7 @@
 from sqlalchemy import Column, Integer, Float, ForeignKey, DateTime, String
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+from app.core.money import MoneyColumn
 from app.database.session import Base
 from app.models.tenancy import TenantOwned
 
@@ -11,8 +12,8 @@ class SupplierQuotation(TenantOwned, Base):
     id = Column(Integer, primary_key=True, index=True)
     rfq_id = Column(Integer, ForeignKey("rfqs.id"), nullable=False)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
-    price = Column(Float, nullable=False)
-    currency = Column(String, nullable=False, default="USD")
+    price = Column(MoneyColumn, nullable=False)                # unit price, exact
+    currency = Column(String(3), nullable=False)               # ISO 4217, as quoted
     lead_time_days = Column(Integer, nullable=False)
     quality_score = Column(Float, nullable=False)
     moq = Column(Integer, nullable=False)

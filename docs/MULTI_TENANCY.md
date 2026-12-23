@@ -64,6 +64,12 @@ transaction (`after_begin`). The `true` makes the setting **transaction-local**,
 connection never carries one request's organization into the next. With no organization set,
 queries return zero rows and writes fail.
 
+Tables with the policy: the 20 business tables (`0004`), `stored_files` and `notifications`
+(`0005`), `exchange_rates` (`0006`), and `usage_counters`, `subscriptions` and `ai_usage_events`
+(`0007`). `billing_events` is a platform table: a payment provider's webhook arrives before
+anyone knows which organization it concerns, so it is written in system scope and the
+subscription change itself is then made inside the organization's scope.
+
 **Requirement:** the API must connect as an ordinary role, without `SUPERUSER` or `BYPASSRLS`.
 Those attributes skip every policy. `FORCE` makes the table owner subject to RLS as well, but
 the role that runs migrations should still be separate from the application's role. See

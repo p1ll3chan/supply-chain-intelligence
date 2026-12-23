@@ -1,7 +1,8 @@
 """
 Supply Chain Intelligence System — FastAPI Application Entry Point.
 """
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
@@ -32,6 +33,15 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
 )
+
+
+from app.billing import PlanLimitReached  # noqa: E402
+
+
+@app.exception_handler(PlanLimitReached)
+async def _plan_limit(request: Request, exc: PlanLimitReached):
+    """402: the plan doesn't include this, or its allowance is used up. The body says which."""
+    return JSONResponse(status_code=402, content=exc.to_dict())
 
 # CORS — allow frontend dev server
 app.add_middleware(

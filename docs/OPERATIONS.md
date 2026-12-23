@@ -1,7 +1,7 @@
 # Operations
 
 How the running system is put together, and how to watch it. Deployment itself (images,
-CI/CD, staging) is in DEPLOYMENT.md, which comes in Phase 7.
+CI/CD, staging) is in DEPLOYMENT.md.
 
 ## Processes
 
@@ -81,7 +81,7 @@ the database and does not depend on Redis.
 - **Where it's used today:** original BOM spreadsheets (`purpose=bom_import`) are kept when a BOM is imported, listed at `GET /api/v1/files`, and downloaded from `GET /api/v1/files/{id}/download`.
 - **Size limit:** `MAX_UPLOAD_MB` (default 20). Also set a body-size limit at the reverse proxy.
 - **Tested against:** a real S3-compatible server (SeaweedFS) in the test suite (`TEST_S3_*` variables below). AWS S3 itself, R2 and B2 have not been tried.
-- **Backups:** back up the bucket together with the database. See BACKUP_AND_RECOVERY.md (Phase 7).
+- **Backups:** back up the bucket together with the database. See BACKUP_AND_RECOVERY.md.
 
 ## Notifications
 

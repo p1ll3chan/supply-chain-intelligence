@@ -127,6 +127,14 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     METRICS_TOKEN: str = ""               # if set, /metrics needs `Authorization: Bearer <token>`
 
+    # Browser origins allowed to call the API with credentials (comma-separated). Not needed
+    # when the web app and the API share an origin, as in the production images.
+    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173"
+
+    @property
+    def cors_origins(self) -> list:
+        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
     @property
     def cookie_secure(self) -> bool:
         if self.COOKIE_SECURE is not None:

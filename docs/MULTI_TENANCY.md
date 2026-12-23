@@ -73,7 +73,7 @@ subscription change itself is then made inside the organization's scope.
 **Requirement:** the API must connect as an ordinary role, without `SUPERUSER` or `BYPASSRLS`.
 Those attributes skip every policy. `FORCE` makes the table owner subject to RLS as well, but
 the role that runs migrations should still be separate from the application's role. See
-DEPLOYMENT.md (Phase 7).
+DEPLOYMENT.md ("Database roles").
 
 SQLite has no RLS. Local development and the default test run rely on layers 1–3.
 

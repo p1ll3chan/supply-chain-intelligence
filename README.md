@@ -25,13 +25,13 @@ Light and dark themes, works down to phone width.
 
 ## Quick start
 
-Requires Python 3.12+ and Node 18+.
+Requires Python 3.14 and Node 24 (the versions CI and the images use).
 
 ```bash
 # Backend (http://localhost:8000, API docs at /docs)
 cd backend
 python -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.lock   # exact tested versions, plus pytest
 cp .env.example .env        # then set DATABASE_URL (below); all keys are optional
 uvicorn app.main:app --reload --port 8000
 python -m app.worker        # in a second terminal: notification emails, Fleetbase polling
@@ -59,11 +59,14 @@ cd backend
 python scripts/invite_member.py <organization-slug> you@example.com
 ```
 
-Or run everything (Postgres, Redis, API, worker) with Docker:
+Or run everything (Postgres, Redis, API, worker) with Docker, for development:
 
 ```bash
-docker-compose up --build
+docker compose up --build
 ```
+
+For staging and production (built images, separate database roles, nginx, backups) see
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ### Try it with sample data
 
@@ -156,10 +159,13 @@ active state. Only DRAFT or CANCELLED orders can be deleted.
 ## Testing
 
 ```bash
-cd backend && python -m pytest        # 270 tests
-cd frontend && npx vitest run         # 24 tests
-cd frontend && npx tsc -p tsconfig.app.json --noEmit
+cd backend && python -m pytest        # 470 tests on SQLite (9 need Postgres or Redis)
+cd frontend && npm run lint && npx vitest run && npm run build
 ```
+
+Set `TEST_DATABASE_URL` (and `TEST_POSTGRES_URL`, `TEST_REDIS_URL`) to also run the
+row-level-security, migration and Redis tests on real services, as CI does
+(`.github/workflows/ci.yml`).
 
 Tests use an in-memory SQLite database and never call outside services: AI, search and
 Fleetbase keys are blanked, and Fleetbase is replaced by a mock HTTP transport.
@@ -191,6 +197,21 @@ docs/
   PLATFORM.md         product, data sources, safety rules, roadmap
   FLEETBASE.md        Fleetbase setup, webhook security, Deliveries page
 ```
+
+## Documentation
+
+| Topic | Document |
+|-------|----------|
+| How the system fits together and the SaaS roadmap | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Keeping customers' data apart | [docs/MULTI_TENANCY.md](docs/MULTI_TENANCY.md) |
+| Accounts, sessions, roles | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) |
+| Schema changes | [docs/DATABASE_MIGRATIONS.md](docs/DATABASE_MIGRATIONS.md) |
+| Money, plans and payments | [docs/SAAS_BILLING.md](docs/SAAS_BILLING.md) |
+| Running in staging and production, CI/CD | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
+| Backups and restores | [docs/BACKUP_AND_RECOVERY.md](docs/BACKUP_AND_RECOVERY.md) |
+| Security controls and known gaps | [docs/SECURITY.md](docs/SECURITY.md) |
+| Jobs, storage, logs, metrics, health | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
+| Fleetbase delivery integration | [docs/FLEETBASE.md](docs/FLEETBASE.md) |
 
 ## Known limitations
 

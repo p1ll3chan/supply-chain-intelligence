@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.api import api_router
 from app.database.session import Base, engine
 from app.database.schema_sync import add_missing_columns
+from app.core import deployment
 from app.database import migrate
 from app.services import fleetbase_autosync
 from app.observability.logs import configure_logging
@@ -43,10 +44,11 @@ async def _plan_limit(request: Request, exc: PlanLimitReached):
     """402: the plan doesn't include this, or its allowance is used up. The body says which."""
     return JSONResponse(status_code=402, content=exc.to_dict())
 
-# CORS — allow frontend dev server
+# CORS for a web app served from another origin (the dev server); production serves both
+# from one origin through nginx
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:5173", "http://frontend:3000"],
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -60,6 +62,7 @@ app.include_router(api_router, prefix="/api/v1")
 
 @app.on_event("startup")
 def on_startup():
+    deployment.check(settings)
     env = settings.APP_ENV.lower()
     if env == "testing":
         Base.metadata.create_all(bind=engine)  # tests build their own schema

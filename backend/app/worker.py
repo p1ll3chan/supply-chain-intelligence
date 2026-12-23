@@ -97,6 +97,8 @@ def main() -> None:
     parser.add_argument("--burst", action="store_true", help="run due jobs once, then exit")
     args = parser.parse_args()
     configure_logging()
+    from app.core import deployment
+    deployment.check(get_settings())
     signal.signal(signal.SIGTERM, _request_stop)
     signal.signal(signal.SIGINT, _request_stop)
     work(burst=args.burst)

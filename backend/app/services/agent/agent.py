@@ -80,8 +80,10 @@ def default_llm() -> Optional[ToolCallingLLM]:
 
 
 class ProcurementAgent:
-    def __init__(self, db: Session, llm: Optional[ToolCallingLLM] = None, max_steps: Optional[int] = None):
+    def __init__(self, db: Session, llm: Optional[ToolCallingLLM] = None, max_steps: Optional[int] = None,
+                 permissions: Optional[frozenset] = None):
         self.db = db
+        self.permissions = permissions   # the starting member's permissions; None = internal use
         self.llm = llm
         self.max_steps = max_steps or get_settings().AGENT_MAX_STEPS
 
@@ -121,7 +123,7 @@ class ProcurementAgent:
     # ---- shared ---------------------------------------------------------
     def _tool(self, run: AgentRun, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         try:
-            result = call_tool(self.db, name, args, run_id=run.id)
+            result = call_tool(self.db, name, args, run_id=run.id, permissions=self.permissions)
             ok = True
         except Exception as exc:
             self.db.rollback()

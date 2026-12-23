@@ -40,6 +40,30 @@ def login(c: TestClient, addr: str, password: str = PASSWORD):
     return r
 
 
+
+@pytest.fixture()
+def client():
+    """Signed-out client: these tests create their own accounts and organizations."""
+    from app.database.session import get_db
+    from app.main import app
+    from tests.conftest import override_get_db
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def db():
+    """Unscoped session for inspecting account tables (users, sessions, tokens)."""
+    from tests.conftest import TestingSessionLocal
+    session = TestingSessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
 # --- registration and verification -----------------------------------------------------------
 
 def test_register_verify_login_and_me(client):

@@ -35,6 +35,7 @@ from app.services.sourcing.service import SourcingService  # noqa: E402
 from app.services.tracking import create_shipment, record_ping  # noqa: E402
 from app.database import migrate  # noqa: E402
 from app.models.tenancy import Organization  # noqa: E402
+from app.tenancy import set_tenant  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 # Rebuild demo.db through the migrations, so it has the same schema and history as any database.
@@ -48,6 +49,7 @@ demo_org = Organization(name="Asha Garments Pvt Ltd (demo)", slug="asha-garments
                         default_currency="INR", timezone="Asia/Kolkata", tax_jurisdiction="IN-KA")
 db.add(demo_org)
 db.commit()
+set_tenant(db, demo_org.id)   # everything below belongs to the demo organization
 
 fabric = Component(component_name="Cotton Fabric 180 GSM", component_category="Textiles", industry="Apparel",
                    quantity_required=5000, unit="metre", required_date=date.today() + timedelta(days=21),
@@ -125,12 +127,6 @@ shipment = create_shipment(db, po.id, vehicle_number="TN39 AB 1234", carrier="De
 for hours_ago, lat, lon in [(14, 11.1085, 77.3411), (11, 11.65, 77.70), (8, 12.30, 77.85),
                             (4, 12.3005, 77.8502), (1, 12.3006, 77.8501)]:
     record_ping(db, shipment, lat, lon, recorded_at=now - timedelta(hours=hours_ago), source="gps_device")
-
-# Until tenant scoping lands (Phase 3) new rows are not stamped automatically; assign them here.
-for table in Base.metadata.sorted_tables:
-    if "organization_id" in table.c and table.name not in ("organization_memberships", "organization_invitations"):
-        db.execute(table.update().where(table.c.organization_id.is_(None)).values(organization_id=demo_org.id))
-db.commit()
 
 print(f"""
 Demo data ready in demo.db

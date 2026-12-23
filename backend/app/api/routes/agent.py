@@ -1,8 +1,9 @@
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.auth.permissions import ROLE_PERMISSIONS
 from app.database.session import get_db
 from app.models.procurement_document import AgentRun
 from app.schemas.platform import AgentRunRequest, AgentRunResponse
@@ -17,13 +18,16 @@ def get_agent_llm():
 
 
 @router.post("/runs", response_model=AgentRunResponse, status_code=status.HTTP_201_CREATED)
-def run_agent(body: AgentRunRequest, db: Session = Depends(get_db), llm=Depends(get_agent_llm)):
+def run_agent(body: AgentRunRequest, request: Request, db: Session = Depends(get_db),
+              llm=Depends(get_agent_llm)):
     """
     Give the procurement agent a goal, e.g. "Find suppliers and send RFQs" or
     "Prepare the NDA and supply agreement" or "This order looks late, what should we do?".
     Everything it produces is a draft awaiting approval.
     """
-    return ProcurementAgent(db, llm=llm).run(body.goal, body.context.model_dump(exclude_none=True))
+    permissions = ROLE_PERMISSIONS.get(request.state.org.role, frozenset())
+    return ProcurementAgent(db, llm=llm, permissions=permissions).run(
+        body.goal, body.context.model_dump(exclude_none=True))
 
 
 @router.get("/runs", response_model=List[AgentRunResponse])

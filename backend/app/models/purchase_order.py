@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, Float, ForeignKey, DateTime, String, Enum as SQLEnum
+from sqlalchemy import Column, Integer, Float, ForeignKey, DateTime, String, UniqueConstraint, Enum as SQLEnum
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import enum
@@ -17,9 +17,10 @@ class POStatus(str, enum.Enum):
 
 class PurchaseOrder(TenantOwned, Base):
     __tablename__ = "purchase_orders"
+    __table_args__ = (UniqueConstraint("organization_id", "po_number", name="uq_purchase_orders_org_number"),)
 
     id = Column(Integer, primary_key=True, index=True)
-    po_number = Column(String, unique=True, nullable=False, index=True)
+    po_number = Column(String, nullable=False, index=True)       # unique per organization
     component_id = Column(Integer, ForeignKey("components.id"), nullable=False)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
     quotation_id = Column(Integer, ForeignKey("supplier_quotations.id"), nullable=False)

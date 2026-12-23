@@ -138,8 +138,8 @@ Germany never sees Indian GST.
 |-------|-------|------------|
 | 0 | This audit and baseline | Done |
 | 1 | Alembic; users, organizations, memberships; `organization_id` everywhere; backfill existing data | Done: copies of `dev.db` (196 rows) and `demo.db` (56) upgrade with no rows lost; 15 migration tests pass on SQLite and Postgres 16 |
-| 2 | Registration, verification, login, sessions, password reset, RBAC | Done: 56 auth and organization tests; existing endpoints not yet protected (Phase 3) |
-| 3 | Automatic tenant scoping, RLS, tenant-aware routes, vector search and background jobs | Org A cannot read or change Org B through any endpoint |
+| 2 | Registration, verification, login, sessions, password reset, RBAC | Done: 56 auth and organization tests |
+| 3 | Automatic tenant scoping, RLS, tenant-aware routes, vector search and background jobs | Done: every business route needs a member and a permission; 27 isolation tests with two organizations (see MULTI_TENANCY.md). The frontend gets 401 until Phase 4 adds sign-in |
 | 4 | Frontend sign-in, onboarding, organization switcher, members, settings | Existing pages work inside a workspace |
 | 5 | Redis, worker process, object storage, notifications, observability | Jobs keep tenant context |
 | 6 | Currencies, time zones, units, regional tax, plans and entitlements | Limits enforced per plan |

@@ -14,6 +14,12 @@ config = context.config
 target_metadata = Base.metadata
 
 
+def _system_mode(connection) -> None:
+    """Migrations see every organization's rows under row-level security (this transaction only)."""
+    if connection.dialect.name == "postgresql":
+        connection.exec_driver_sql("SELECT set_config('app.system', 'on', true)")
+
+
 def _configure(connection) -> None:
     context.configure(
         connection=connection,
@@ -40,6 +46,7 @@ def run_migrations_online() -> None:
     if connection is not None:
         _configure(connection)
         with context.begin_transaction():
+            _system_mode(connection)
             context.run_migrations()
         return
     engine = engine_from_config(
@@ -48,6 +55,7 @@ def run_migrations_online() -> None:
     with engine.connect() as connection:
         _configure(connection)
         with context.begin_transaction():
+            _system_mode(connection)
             context.run_migrations()
 
 

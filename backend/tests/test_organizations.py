@@ -4,6 +4,7 @@ Organizations, membership, invitations and role-based access control.
 from datetime import timedelta
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.auth.permissions import ROLE_PERMISSIONS, Perm
 from app.auth.tokens import utcnow
@@ -36,6 +37,30 @@ def add_member(make, owner, addr, role):
     mid = next(m["membership_id"] for m in owner.get("/api/v1/organizations/current/members").json()
                if m["email"] == addr)
     return member, mid
+
+
+
+@pytest.fixture()
+def client():
+    """Signed-out client: these tests create their own accounts and organizations."""
+    from app.database.session import get_db
+    from app.main import app
+    from tests.conftest import override_get_db
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def db():
+    """Unscoped session for inspecting account tables (users, sessions, tokens)."""
+    from tests.conftest import TestingSessionLocal
+    session = TestingSessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
 
 
 # --- organizations ---------------------------------------------------------------------------

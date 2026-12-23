@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Boolean, JSON, Text
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Boolean, JSON, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database.session import Base
@@ -7,9 +7,10 @@ from app.models.tenancy import TenantOwned
 
 class Supplier(TenantOwned, Base):
     __tablename__ = "suppliers"
+    __table_args__ = (UniqueConstraint("organization_id", "supplier_name", name="uq_suppliers_org_name"),)
 
     id = Column(Integer, primary_key=True, index=True)
-    supplier_name = Column(String, index=True, nullable=False, unique=True)
+    supplier_name = Column(String, index=True, nullable=False)   # unique per organization
     website = Column(String, nullable=True)
     contact_email = Column(String, nullable=True)
     contact_phone = Column(String, nullable=True)

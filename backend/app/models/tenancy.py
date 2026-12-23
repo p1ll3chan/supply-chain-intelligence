@@ -35,8 +35,7 @@ class Role:
 class TenantOwned:
     """Mixin for every row that belongs to one organization.
 
-    Nullable only during the expand step of the migration (0002); the contract migration
-    makes it NOT NULL once every existing row has been assigned to an organization.
+    Required since migration 0003 (it was nullable only while 0002 assigned existing rows).
     """
     __tenant_owned__ = True
 
@@ -45,7 +44,7 @@ class TenantOwned:
         return Column(
             Integer,
             ForeignKey("organizations.id", ondelete="RESTRICT"),
-            nullable=True,
+            nullable=False,
             index=True,
         )
 

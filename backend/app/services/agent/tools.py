@@ -141,9 +141,29 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
 ]
 
 
-def call_tool(db: Session, name: str, args: Dict[str, Any], run_id: int | None = None) -> Dict[str, Any]:
+# The permission a member needs for the agent to use each tool on their behalf. The agent can
+# never do more than the person who started it.
+TOOL_PERMISSIONS: Dict[str, str] = {
+    "discover_suppliers": "sourcing.run",
+    "recommend_suppliers": "data.view",
+    "create_rfqs": "rfq.manage",
+    "draft_document": "rfq.manage",
+    "draft_message": "rfq.manage",
+    "get_tracking": "data.view",
+    "assess_disruption": "data.view",
+}
+
+
+class ToolNotPermitted(PermissionError):
+    pass
+
+
+def call_tool(db: Session, name: str, args: Dict[str, Any], run_id: int | None = None,
+              permissions: frozenset | None = None) -> Dict[str, Any]:
     if name not in TOOLS:
         raise ValueError(f"Unknown tool '{name}'.")
+    if permissions is not None and TOOL_PERMISSIONS.get(name) not in permissions:
+        raise ToolNotPermitted(f"Your role does not allow the agent to use '{name}'.")
     if name in RUN_AWARE:
         args = {**args, "run_id": run_id}
     return TOOLS[name](db, **args)

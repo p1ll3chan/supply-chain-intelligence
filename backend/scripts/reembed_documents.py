@@ -25,16 +25,22 @@ def main() -> int:
     if isinstance(provider, MockEmbeddingProvider):
         print("No embedding model is configured (set OPENROUTER_API_KEY or OPENAI_API_KEY); nothing to do.")
         return 1
+    from app.models.tenancy import Organization
+    from app.tenancy import tenant_scope
     db = SessionLocal()
     try:
-        docs = db.query(Document).all()
-        chunks = 0
-        for doc in docs:
-            generate_embeddings(db, provider, doc.id)
-            chunks += db.query(DocumentChunk).filter(DocumentChunk.document_id == doc.id).count()
-        sizes = {len(c.embedding or []) for c in db.query(DocumentChunk).all()}
-        print(f"Re-embedded {len(docs)} documents ({chunks} chunks) with {getattr(provider, '_model', provider)}; "
-              f"vector sizes now: {sorted(sizes) or 'none'}")
+        total_docs = total_chunks = 0
+        sizes = set()
+        for org in db.query(Organization).order_by(Organization.id).all():
+            with tenant_scope(db, org.id):          # each organization's documents, separately
+                docs = db.query(Document).all()
+                for doc in docs:
+                    generate_embeddings(db, provider, doc.id)
+                    total_chunks += db.query(DocumentChunk).filter(DocumentChunk.document_id == doc.id).count()
+                sizes |= {len(c.embedding or []) for c in db.query(DocumentChunk).all()}
+                total_docs += len(docs)
+        print(f"Re-embedded {total_docs} documents ({total_chunks} chunks) with "
+              f"{getattr(provider, '_model', provider)}; vector sizes now: {sorted(sizes) or 'none'}")
         return 0
     finally:
         db.close()

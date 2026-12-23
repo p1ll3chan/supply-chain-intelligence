@@ -2,7 +2,9 @@
 API router — aggregates all route modules.
 Each phase adds its routes here.
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+from app.tenancy.guard import tenant_guard
 
 from app.api.routes.health import router as health_router
 from app.api.routes.components import router as components_router
@@ -25,45 +27,49 @@ from app.api.routes.organizations import router as organizations_router
 
 api_router = APIRouter()
 
+# Business data lives inside an organization: every route below passes tenant_guard, which
+# signs the caller in, checks their membership and role, and scopes the database session.
+TENANT = [Depends(tenant_guard)]
+
 # Phase 0 — Health
 api_router.include_router(health_router)
 
 # Phase 1 — Components
-api_router.include_router(components_router)
+api_router.include_router(components_router, dependencies=TENANT)
 
 # Phase 2 — Suppliers
-api_router.include_router(suppliers_router)
+api_router.include_router(suppliers_router, dependencies=TENANT)
 
 # Phase 3 — RFQs
-api_router.include_router(rfqs_router)
+api_router.include_router(rfqs_router, dependencies=TENANT)
 
 # Phase 5 — Scoring
-api_router.include_router(scoring_router)
+api_router.include_router(scoring_router, dependencies=TENANT)
 
 # Phase 6 — RAG Intelligence
-api_router.include_router(rag_router)
+api_router.include_router(rag_router, dependencies=TENANT)
 
 # Phase 7 — Purchase Orders
-api_router.include_router(purchase_orders_router)
+api_router.include_router(purchase_orders_router, dependencies=TENANT)
 
 # Phase 8 — Machine Learning
-api_router.include_router(ml_router)
+api_router.include_router(ml_router, dependencies=TENANT)
 
 # Phase 9 — Supply Chain Events
-api_router.include_router(supply_chain_events_router)
+api_router.include_router(supply_chain_events_router, dependencies=TENANT)
 
 # Phase 10 — Inventory Risk
-api_router.include_router(inventory_risk_router)
+api_router.include_router(inventory_risk_router, dependencies=TENANT)
 
 # Platform — multi-industry sourcing, buyer-perspective ranking, AI agent, live tracking
-api_router.include_router(sourcing_router)
-api_router.include_router(buyers_router)
-api_router.include_router(paperwork_router)
-api_router.include_router(agent_router)
-api_router.include_router(tracking_router)
+api_router.include_router(sourcing_router, dependencies=TENANT)
+api_router.include_router(buyers_router, dependencies=TENANT)
+api_router.include_router(paperwork_router, dependencies=TENANT)
+api_router.include_router(agent_router, dependencies=TENANT)
+api_router.include_router(tracking_router, dependencies=TENANT)
 
 # Integrations — Fleetbase delivery execution and tracking webhooks
-api_router.include_router(fleetbase_router)
+api_router.include_router(fleetbase_router, dependencies=TENANT)
 
 # SaaS — accounts, sessions, organizations, members
 api_router.include_router(auth_router)

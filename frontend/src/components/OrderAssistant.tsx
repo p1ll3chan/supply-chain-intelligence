@@ -10,6 +10,7 @@ import { ErrorMessage } from './ErrorMessage'
 import { LoadingSpinner } from './LoadingSpinner'
 import { Badge, Card, formatDate, formatMoney, formatNumber } from './ui'
 import { CheckIcon, SparkIcon } from './icons'
+import { useSession } from '../auth/session'
 
 type Stage = 'search' | 'choose' | 'order' | 'email' | 'done'
 
@@ -61,6 +62,11 @@ export function OrderAssistant({
   component: Component
   onChooseSupplier: (supplierId: number) => void
 }) {
+  const { can } = useSession()
+  const canRunAgent = can('ai.use')
+  // Placing creates the PO, approves and places it, then the agent drafts the paperwork
+  const canPlace = canRunAgent && can('po.create') && can('po.approve')
+  const canSend = can('messages.send')
   const [buyer, setBuyer] = useState<BuyerProfile | null>(null)
   const [stage, setStage] = useState<Stage>('search')
   const [busy, setBusy] = useState<string | null>(null)
@@ -188,9 +194,13 @@ export function OrderAssistant({
             The agent searches supplier sources for <strong>{component.component_name}</strong>, then ranks them
             for your priorities using their scores, quotes and documents (risk mentions included).
           </p>
-          <button className="btn btn-primary" onClick={search} disabled={!!busy}>
-            {busy === 'search' ? 'Searching...' : 'Find suppliers'}
-          </button>
+          {canRunAgent ? (
+            <button className="btn btn-primary" onClick={search} disabled={!!busy}>
+              {busy === 'search' ? 'Searching...' : 'Find suppliers'}
+            </button>
+          ) : (
+            <p className="muted">Owners, admins and procurement staff can run the Order Assistant.</p>
+          )}
           {busy === 'search' && <LoadingSpinner label="Agent is searching and ranking..." />}
         </div>
       )}
@@ -270,9 +280,13 @@ export function OrderAssistant({
             </div>
           ) : (
             <div className="btn-row">
-              <button className="btn btn-primary" onClick={() => setConfirming(true)}>
-                Place order with agent
-              </button>
+              {canPlace ? (
+                <button className="btn btn-primary" onClick={() => setConfirming(true)}>
+                  Place order with agent
+                </button>
+              ) : (
+                <p className="muted">Owners, admins and procurement managers can place and approve orders.</p>
+              )}
               <button className="btn btn-ghost" onClick={() => setStage('choose')}>
                 Back
               </button>
@@ -312,7 +326,9 @@ export function OrderAssistant({
               </div>
             )}
           </div>
-          {stage === 'email' ? (
+          {stage === 'email' && !canSend ? (
+            <p className="muted">Owners, admins and procurement managers can approve and send this email.</p>
+          ) : stage === 'email' ? (
             <button className="btn btn-primary" onClick={approveAndSend} disabled={!!busy}>
               {busy === 'send' ? 'Sending...' : 'Approve & send email'}
             </button>

@@ -6,6 +6,10 @@ import * as client from '../api/client'
 import type { AgentRun, Component, PurchaseOrder, SupplierMessage } from '../api/types'
 
 vi.mock('../api/client')
+let permissions = new Set<string>()
+vi.mock('../auth/session', () => ({
+  useSession: () => ({ can: (p: string) => permissions.has(p) }),
+}))
 const api = vi.mocked(client.api)
 
 const component: Component = {
@@ -25,6 +29,7 @@ const draft: SupplierMessage = { id: 11, supplier_id: 3, direction: 'OUTBOUND', 
 
 beforeEach(() => {
   vi.clearAllMocks()
+  permissions = new Set(['data.view', 'ai.use', 'po.create', 'po.approve', 'messages.send'])
   api.getBuyers.mockResolvedValue([{ id: 1, name: 'Asha', company_name: 'Asha Garments', delivery_city: 'Bengaluru',
     delivery_address: null, delivery_latitude: null, delivery_longitude: null }])
   api.runAgent.mockImplementation(async (goal) =>
@@ -88,5 +93,22 @@ describe('OrderAssistant', () => {
     await user.click(await screen.findByRole('button', { name: 'Find suppliers' }))
     expect(await screen.findByRole('button', { name: 'Choose' })).toBeDisabled()
     expect(screen.getByText('No quote yet')).toBeInTheDocument()
+  })
+
+  it('tells a viewer who can run the assistant instead of offering it', async () => {
+    permissions = new Set(['data.view'])
+    render(<OrderAssistant component={component} onChooseSupplier={vi.fn()} />)
+    expect(await screen.findByText(/procurement staff can run the Order Assistant/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Find suppliers' })).not.toBeInTheDocument()
+  })
+
+  it('lets a procurement officer search but not place an order it cannot approve', async () => {
+    permissions = new Set(['data.view', 'ai.use', 'po.create'])
+    const user = userEvent.setup()
+    render(<OrderAssistant component={component} onChooseSupplier={vi.fn()} />)
+    await user.click(await screen.findByRole('button', { name: 'Find suppliers' }))
+    await user.click((await screen.findAllByRole('button', { name: 'Choose' }))[0])
+    expect(await screen.findByText(/procurement managers can place and approve orders/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Place order with agent' })).not.toBeInTheDocument()
   })
 })

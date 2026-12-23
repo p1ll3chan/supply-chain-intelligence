@@ -4,6 +4,7 @@ import type { Component, POStatus, PurchaseOrder } from '../api/types'
 import { LoadingSpinner } from './LoadingSpinner'
 import { ErrorMessage } from './ErrorMessage'
 import { Badge, Card, EmptyState, PageHeader, Stat, formatDate, formatMoney, formatNumber, type Tone } from './ui'
+import { useSession } from '../auth/session'
 
 export const STATUS_TONES: Record<POStatus, Tone> = {
   DRAFT: 'neutral',
@@ -22,6 +23,8 @@ export function statusLabel(status: string): string {
 const OPEN: POStatus[] = ['DRAFT', 'APPROVED', 'PLACED', 'IN_PROGRESS']
 
 export function PurchaseOrdersSection() {
+  const { can } = useSession()
+  const canDelete = can('po.create')
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [componentNames, setComponentNames] = useState<Record<number, string>>({})
   const [loading, setLoading] = useState(true)
@@ -93,7 +96,9 @@ export function PurchaseOrdersSection() {
         <Card>
           <EmptyState
             title="No purchase orders yet"
-            description="Pick a supplier on the Supplier Intelligence page and place an order to see it here."
+            description={can('po.create')
+              ? 'Pick a supplier on the Supplier Intelligence page and place an order to see it here.'
+              : 'Orders placed by owners, admins and procurement staff appear here.'}
           />
         </Card>
       ) : (
@@ -117,7 +122,7 @@ export function PurchaseOrdersSection() {
                     <th className="num">Value</th>
                     <th>Status</th>
                     <th>Promised</th>
-                    <th><span className="sr-only">Actions</span></th>
+                    {canDelete && <th><span className="sr-only">Actions</span></th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -144,7 +149,7 @@ export function PurchaseOrdersSection() {
                           <Badge tone={STATUS_TONES[po.status] ?? 'neutral'}>{statusLabel(po.status)}</Badge>
                         </td>
                         <td>{formatDate(po.promised_delivery_date)}</td>
-                        <td className="cell-actions">
+                        {canDelete && <td className="cell-actions">
                           {confirmId === po.id ? (
                             <span className="inline-confirm">
                               <span>Delete?</span>
@@ -173,7 +178,7 @@ export function PurchaseOrdersSection() {
                               Delete
                             </button>
                           )}
-                        </td>
+                        </td>}
                       </tr>
                     )
                   })}

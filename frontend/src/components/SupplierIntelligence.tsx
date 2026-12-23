@@ -18,6 +18,7 @@ import {
   scoreTone,
 } from './ui'
 import { AlertIcon, CheckIcon, SparkIcon } from './icons'
+import { useSession } from '../auth/session'
 
 const SUGGESTED_QUESTIONS = [
   'What are the risks?',
@@ -26,6 +27,10 @@ const SUGGESTED_QUESTIONS = [
 ]
 
 export function SupplierIntelligence() {
+  const { can } = useSession()
+  // Ordering here creates the PO and then approves and places it in one go
+  const canOrder = can('po.create') && can('po.approve')
+  const canAsk = can('ai.use')
   const [components, setComponents] = useState<Component[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [ranking, setRanking] = useState<RankedSupplier[]>([])
@@ -256,10 +261,12 @@ export function SupplierIntelligence() {
                       </button>
                     </div>
                   </div>
-                ) : (
+                ) : canOrder ? (
                   <button className="btn btn-primary" onClick={() => setConfirmingOrder(true)}>
                     Order from {active.supplier_name}
                   </button>
+                ) : (
+                  <p className="cell-muted">Owners, admins and procurement managers can place orders.</p>
                 )}
                 {poError && <ErrorMessage message={poError} />}
               </div>
@@ -269,6 +276,8 @@ export function SupplierIntelligence() {
               title={<span className="title-with-icon"><SparkIcon /> Ask about {active.supplier_name}</span>}
               subtitle="Combines their scores with supplier documents and web results when available."
             >
+              {canAsk ? (
+              <>
               <form
                 className="ask-form"
                 onSubmit={(e) => {
@@ -294,6 +303,10 @@ export function SupplierIntelligence() {
                   </button>
                 ))}
               </div>
+              </>
+              ) : (
+                <p className="cell-muted">Your role can't ask the AI about suppliers. Owners, admins and procurement staff can.</p>
+              )}
 
               {querying && <LoadingSpinner label="Building report..." />}
               {queryError && <ErrorMessage message={queryError} />}
